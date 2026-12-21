@@ -84,5 +84,5 @@ class Channels:
             return "I couldn't save that setting. No change was made."
         self.all_public, self.include, self.exclude = public, inc, exc
         if command in ("auto on", "auto all"):
-            answer += " After 60 seconds of silence, DeepSeek may process an unanswered message and one bot may tag its author."
+            answer += " After 60 seconds of silence, DeepSeek may process an unanswered message and one AI Buddy may tag its author."
         return answer

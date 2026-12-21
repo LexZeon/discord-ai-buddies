@@ -19,7 +19,7 @@ IDs are entered in local setup. Leaving all three channel fields empty on a **ne
 
 ## Owner commands · 仅群主操作
 
-Send these as plain text to Koko in the intended server text channel after getting the owner’s approval. These are chat commands, not slash commands. With a roles channel, the owner is invisible too until they pick **Bots can see me**, and the bots skip these commands until then. `Koko setup roles` also works by DM.
+Send these as plain text to Koko in the intended server text channel after getting the owner’s approval. These are chat commands, not slash commands. With a roles channel, the owner is invisible too until they pick **AI Buddies can see me**, and the bots skip these commands until then. `Koko setup roles` also works by DM.
 
 配置身份组频道后，群主自己也要先选可见，这些命令才有反应。`Koko setup roles` 可以私信发送。
 
@@ -51,12 +51,13 @@ Send these as plain text to Koko in the intended server text channel after getti
 
 ## Visibility · 谁能被机器人看到
 
-- A roles channel turns on opt-in visibility. **Visible to AI Bots** lets the bots read, answer and quote a member. **Invisible to AI Bots**, neither role or both roles mean invisible. Without a roles channel, everyone is visible.
+- A roles channel turns on opt-in visibility. **Visible to AI Buddies** lets the bots read, answer and quote a member. **Invisible to AI Buddies**, neither role or both roles mean invisible. Without a roles channel, everyone is visible.
 - If Koko can’t create these two roles, nobody can opt in and the bots stay silent in server chat. The desktop panel then shows “Check visibility roles” and `--status` asks you to check the roles channel. Resolve same-name roles, position and channel overrides, then send `Koko setup roles` by DM.
-- Koko finds the roles by ID, so you can rename them. Never give them permissions.
+- Koko finds the roles by ID, so you can rename them. Installations from before this version keep their old names, **Visible to AI Bots** and **Invisible to AI Bots**, until you do. Never give them permissions.
+- To ask newcomers before they can talk, add Discord’s own question. See [One question at the door](ONBOARDING.md).
 - Tell members before you add a roles channel to a running installation. Everyone starts invisible.
 
-配置身份组频道就会开启“自愿可见”。只有 **Visible to AI Bots** 表示可见，另一个身份组、两个都没有或两个都有都算隐形。没有身份组频道时所有人可见。如果 Koko 建不了这两个身份组，就没人能选择可见，机器人在群里会保持安静：先处理同名身份组、层级和频道单独权限，再私信 Koko `setup roles`。身份组按编号识别，可以改名，但不要给它们任何权限。在运行中的部署上新增身份组频道之前，请先告诉群友。
+配置身份组频道就会开启“自愿可见”。只有 **Visible to AI Buddies** 表示可见，另一个身份组、两个都没有或两个都有都算隐形。没有身份组频道时所有人可见。如果 Koko 建不了这两个身份组，就没人能选择可见，机器人在群里会保持安静：先处理同名身份组、层级和频道单独权限，再私信 Koko `setup roles`。身份组按编号识别，可以改名，但不要给它们任何权限。在运行中的部署上新增身份组频道之前，请先告诉群友。
 
 ## Member controls · 成员可用指令
 
@@ -75,8 +76,8 @@ Use DMs for profile commands. Every opted-in member shares one note across their
 
 ## Suggested member notice · 可由管理员审核的入群说明
 
-> These buddies run on DeepSeek. Calling a bot, following up, or mentioning its name can send text to the model. Replies can use up to 20 nearby public posts from the last 30 minutes, including display names and timing. If this server has a roles channel, the bots can’t see you until you pick **Bots can see me** there. In enabled channels, a quiet minute may also invite a reply. Keep secrets out of chat. DM a bot `profile` to see your optional memory settings.
+> These buddies run on DeepSeek. Calling a bot, following up, or mentioning its name can send text to the model. Replies can use up to 20 nearby public posts from the last 30 minutes, including display names and timing. If this server has a roles channel, the bots can’t see you until you pick **AI Buddies can see me** there. In enabled channels, a quiet minute may also invite a reply. Keep secrets out of chat. DM a bot `profile` to see your optional memory settings.
 
-> 这里的伙伴使用 DeepSeek。点名、追问、提到角色名或已开启的一分钟救场，都可能让模型处理消息。回复最多使用同一公开频道 30 分钟内的 20 条附近发言，可能包含显示名和时间。如果本服务器有身份组频道，在那里选择 **Bots can see me** 之前，机器人看不到你。不要发送秘密信息。私信伙伴 `profile` 可以查看自愿开启的记忆设置。
+> 这里的伙伴使用 DeepSeek。点名、追问、提到角色名或已开启的一分钟救场，都可能让模型处理消息。回复最多使用同一公开频道 30 分钟内的 20 条附近发言，可能包含显示名和时间。如果本服务器有身份组频道，在那里选择 **AI Buddies can see me** 之前，机器人看不到你。不要发送秘密信息。私信伙伴 `profile` 可以查看自愿开启的记忆设置。
 
 Review and share this notice before rollout. The deployment command never posts this template on the operator’s behalf.

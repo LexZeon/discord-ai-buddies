@@ -18,16 +18,18 @@ import discord
 import settings
 import welcome
 
+# Keys in visibility-roles.json. They stay the same when the names members see change.
 VISIBLE = "Visible to AI Bots"
 HIDDEN = "Invisible to AI Bots"
+TITLES = {VISIBLE: "Visible to AI Buddies", HIDDEN: "Invisible to AI Buddies"}
 COLORS = {VISIBLE: 0x57F287, HIDDEN: 0x4E5058}
-REASON = "Member chose whether the AI bots can see them"
+REASON = "Member chose whether the AI Buddies can see them"
 KEEP = 1920  # Seconds. Longer than the half-hour window for nearby chat.
 RECHECK = 60  # Seconds. A busy channel must not ask Discord about the same person every time.
 ON_ID, OFF_ID = "ai-buddies:sight-on:v1", "ai-buddies:sight-off:v1"
 ASK = (
-    "🙈 **The AI bots can’t see you.** They skipped your message, and nothing was sent to DeepSeek.\n"
-    "Want to chat with them? If you say yes, DeepSeek processes your chats with the bots, and your "
+    "🙈 **The AI Buddies can’t see you.** They skipped your message, and nothing was sent to DeepSeek.\n"
+    "Want to chat with them? If you say yes, DeepSeek processes your chats with them, and your "
     "recent public posts can give them context.\n"
     "I’ll only ask this once. You can change it anytime with **Edit my roles** in #roles."
 )
@@ -240,11 +242,13 @@ class Sight:
     async def offer(self, message, member, pick, *, public_reply):
         """Ask an undecided member who called a bot, once ever. Runs locally, without DeepSeek."""
         uid = member.id
+        held = {role.id for role in getattr(member, "roles", ())}
+        # Both roles at once is not an answer. Discord's own join questions could cause it.
+        declined = self._ids.get(HIDDEN) in held and self._ids.get(VISIBLE) not in held
         now = time.monotonic()
         while self._offers and self._offers[0] <= now - 60:
             self._offers.popleft()
-        if (self._asked is None or uid in self._asked or len(self._offers) >= 5
-                or self._ids.get(HIDDEN) in {role.id for role in getattr(member, "roles", ())}):
+        if (self._asked is None or uid in self._asked or len(self._offers) >= 5 or declined):
             return False
         # Record it before sending. A lost response may still have been delivered.
         self._asked.add(uid)
@@ -287,6 +291,9 @@ class Sight:
         safe = welcome._safe({r.name: r.id for r in roles if r.id in keys}, roles, channels)
         return {keys[r.id]: r for r in safe.values()}
 
+    def role_ids(self):
+        return frozenset(self._ids.values())
+
     def ready(self, guild):
         return welcome._can_manage(guild) and self._usable(guild.roles, guild.channels).keys() == COLORS.keys()
 
@@ -303,11 +310,11 @@ class Sight:
                 for name, color in COLORS.items():
                     if name in ids and (ids[name] in existing or not repair):
                         continue
-                    if name.casefold() in names:
+                    if TITLES[name].casefold() in names:
                         continue  # Never adopt someone else's role by its name.
                     role = await guild.create_role(
-                        name=name, colour=discord.Colour(color), permissions=discord.Permissions.none(),
-                        hoist=False, mentionable=False, reason="Opt-in visibility for the AI bots")
+                        name=TITLES[name], colour=discord.Colour(color), permissions=discord.Permissions.none(),
+                        hoist=False, mentionable=False, reason="Opt-in visibility for the AI Buddies")
                     roles.append(role)
                     ids[name] = role.id
                     _write(ids)
@@ -340,5 +347,5 @@ class Sight:
                     await member.add_roles(add, atomic=True, reason=REASON)
             except (discord.DiscordException, OSError, asyncio.TimeoutError):
                 return sorry
-        return True, ("👀 The AI bots can see your new messages now. Say one of their names, @mention them "
-                      "or send a DM." if visible else "🙈 You’re invisible to all six AI bots.")
+        return True, ("👀 The AI Buddies can see your new messages now. Say one of their names, @mention them "
+                      "or send a DM." if visible else "🙈 You’re invisible to all six AI Buddies.")

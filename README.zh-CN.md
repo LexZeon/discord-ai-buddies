@@ -55,6 +55,7 @@ python deploy.py --agent --lang zh
 3. [填写 API 和令牌](docs/CREDENTIALS.md)。在本机遮挡窗口填服务器 ID、DeepSeek 密钥和 Bot Token。请勿输入用户账号的令牌、应用的 Client Secret 或登录密码。
 4. [检查状态并测试](docs/OPERATIONS.md)。确认模型可用、账号在目标服务器上线。获得许可后再到测试频道发一句 `Koko，帮我想个周末能做完的小项目！`。
 5. [按需开启群功能](docs/SERVER.md)。不填可选频道就不会自动领牌、欢迎或一分钟救场。早报也默认关闭。
+6. 想让它[长期在线](docs/HOSTING.md)、[换成自己的角色](docs/CUSTOMIZE.md)，或让 agent 从头到尾代办，见[完整流程](docs/PLAYBOOK.md)。
 
 每份配置只允许一个服务器。其他服务器即使邀请了同一个应用，也不能通过该服务器使用这份配置的 API。私信回复前会检查发送者是否仍是目标服务器成员。
 
@@ -72,13 +73,14 @@ python deploy.py --agent --lang zh
 
 ## 谁能被机器人看到
 
-配置身份组频道后，成员默认对机器人隐形，自己选了才会被看到。Koko 会创建两个没有任何权限的身份组：**Visible to AI Bots** 和 **Invisible to AI Bots**。两个都没有，或两个都有，一律算隐形。
+配置身份组频道后，成员默认对机器人隐形，自己选了才会被看到。Koko 会创建两个没有任何权限的身份组：**Visible to AI Buddies** 和 **Invisible to AI Buddies**。两个都没有，或两个都有，一律算隐形。
 
 - 隐形成员的消息一到就丢弃：不回复，不发给 DeepSeek，也不会成为别人聊天的上下文。程序仍会从 Discord 收到消息，并在本机检查有没有提到角色名，只用来决定要不要弹出下面的询问。
-- 在只有自己能看到的 **Edit my roles** 表单里切换：黄框中选 **Bots can see me** 或 **Bots can’t see me**，再点 **Save**。关闭后立即生效，近期对话也会清除。
+- 在只有自己能看到的 **Edit my roles** 表单里切换：黄框中选 **AI Buddies can see me** 或 **AI Buddies can’t see me**，再点 **Save**。关闭后立即生效，近期对话也会清除。
 - 还没选过的成员第一次叫角色时，Koko 会私信两个按钮询问。对方关闭了私信，就在频道里问，60 秒后删除。每人只问一次。
 - 角色知道有些成员是隐形的，但不知道是谁。附近聊天里隐形成员说话的位置，DeepSeek 只收到一个空标记，不含名字、内容和时间。
 - 隐形成员仍可私信使用 `Koko roles`、`profile`、`profile off` 和 `profile delete`。
+- 也可以让 Discord 在新人发言前就问这一题，见[入群必答题](docs/ONBOARDING.md)。
 
 没有配置身份组频道时，成员没有地方选择，所以所有人照旧可见。**如果你更新的是已配置身份组频道的旧部署**，更新后所有人都会先变成隐形，请提前告诉群友。
 

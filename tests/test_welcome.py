@@ -273,6 +273,45 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(dm["view"].deadline)
         dm["view"].finish()
 
+    async def test_join_form_respects_the_answer_given_at_the_door(self):
+        await self.on.prepare(self.guild)
+        self.on.sight = NS(role_ids=lambda: frozenset((901, 902)), ready=lambda guild: True, sees=lambda member: False)
+        def asked(*roles, enabled=True, required=True, early=True):
+            options = [NS(role_ids={rid}) for rid in roles]
+            return NS(enabled=enabled, prompts=[NS(in_onboarding=False, required=False, options=[NS(role_ids={7})]),
+                                                NS(in_onboarding=early, required=required, options=options)])
+        cases = {"covered": AsyncMock(return_value=asked(901, 902)),
+                 "off": AsyncMock(return_value=asked(901, 902, enabled=False)),
+                 "optional": AsyncMock(return_value=asked(901, 902, required=False)),
+                 "later": AsyncMock(return_value=asked(901, 902, early=False)),
+                 "one answer missing": AsyncMock(return_value=asked(901)),
+                 "Discord error": AsyncMock(side_effect=discord.DiscordException()),
+                 "timeout": AsyncMock(side_effect=TimeoutError())}
+        for name, lookup in cases.items():
+            with self.subTest(name):
+                self.guild.onboarding = lookup
+                self.member.send.reset_mock()
+                self.assertTrue(await self.on.send(self.member, joining=True))
+                self.member.send.assert_awaited_once()
+                view = self.member.send.await_args.kwargs["view"]
+                # The optional questions about badges and memory always stay.
+                self.assertEqual(sum(isinstance(c, welcome.Menu) for c in view.walk_children()), len(welcome.GROUPS))
+                self.assertIn(welcome.CONSENT_QUESTION, words(view))
+                self.assertEqual(words(view).count("## 👀 Visibility"), 1)
+                # Discord may still be waiting for the answer. Don't show the role of right now as a choice.
+                styles = [view.show_me.style, view.hide_me.style]
+                self.assertEqual("Right now: " + welcome.AT_THE_DOOR in words(view), name == "covered")
+                self.assertEqual("Right now: " + welcome.UNSEEN in words(view), name != "covered")
+                self.assertEqual(discord.ButtonStyle.primary in styles, name != "covered")
+                self.assertIn(welcome.JOIN_GUIDE if name == "covered" else welcome.SIGHT_GUIDE, view.guide)
+                self.assertIn(welcome.CHAT_GUIDE, view.guide)
+                self.assertLess(view.content_length(), 4000)
+        # The form a member opens later always shows the real state.
+        self.guild.onboarding = cases["covered"]
+        await self.on.send(self.member)
+        self.assertIn("Right now: " + welcome.UNSEEN, words(self.member.send.await_args.kwargs["view"]))
+        self.guild.onboarding.assert_awaited_once()
+
     async def test_join_guide_stays_on_original_dm_when_picker_closes(self):
         await self.on.prepare(self.guild)
         for action in ("skip", "save", "timeout", "reopen"):

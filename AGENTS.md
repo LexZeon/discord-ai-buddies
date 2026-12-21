@@ -10,11 +10,15 @@ For a normal local deployment, the command after cloning is `python deploy.py --
 
 | Operator task / 任务 | Runbook / 手册 |
 | --- | --- |
-| Start to finish / 从零到验收 | [Deployment](docs/DEPLOY.md) |
+| Full playbook with questions, expected output and fixes / 完整流程，含提问清单和逐项对策 | [Playbook](docs/PLAYBOOK.md) |
+| Commands for each kind of host / 各种主机的命令 | [Deployment](docs/DEPLOY.md) |
 | Clone, fork or publish / 获取项目、派生与发布 | [GitHub](docs/GITHUB.md) |
 | Create accounts, select intents and invite / 创建机器人、开启权限并邀请 | [Discord](docs/DISCORD.md) |
 | Enter and rotate credentials / 填写 API 和轮换密钥 | [Credentials](docs/CREDENTIALS.md) |
 | Manage channels, roles, news and memory / 频道、身份组、早报和记忆 | [Server setup](docs/SERVER.md) |
+| Ask newcomers one question before they can talk / 入群必答题 | [Onboarding](docs/ONBOARDING.md) |
+| Start again after a reboot / 重启后自动上线 | [Hosting](docs/HOSTING.md) |
+| Change personalities, numbers or names / 改性格、数值和名字 | [Customize](docs/CUSTOMIZE.md) |
 | Verify, diagnose, update and roll back / 验收、排错、更新和回退 | [Operations](docs/OPERATIONS.md) |
 | Keep personal data out of Git / 发布前隐私检查 | [Security](SECURITY.md) |
 
@@ -34,6 +38,6 @@ For a normal local deployment, the command after cloning is `python deploy.py --
 
 ## Operations
 
-- `python deploy.py --doctor` checks configuration locally. `--configure` changes local settings when stopped. `--serve --no-input` runs in the foreground under an existing process manager. `--stop` requests an orderly shutdown. No services, login hooks or startup tasks are installed.
+- `python deploy.py --doctor` checks configuration locally. `--configure` changes local settings when stopped. `--serve --no-input` runs in the foreground under an existing process manager. `--stop` requests an orderly shutdown. No services, login hooks or startup tasks are installed. Add one from [Hosting](docs/HOSTING.md) only with the owner’s approval.
 - For a separate server, use separate app tokens, key and `BUDDIES_HOME`. Retain the same value for all lifecycle commands. An owner-approved update consists of checking for local changes, stopping this instance, fast-forwarding the clean checkout, rerunning `--check` and starting again.
 - Report what you verified. Offline tests, a running process, a Discord connection and a successful chat are different results.

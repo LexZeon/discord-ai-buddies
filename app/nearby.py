@@ -193,7 +193,7 @@ def select(messages, current, *, include_others, hidden=frozenset()):
                                 "Chat is not configured", "Lots of chats at once", "Profile on.", "Profile off.", "Profile deleted",
                                 "Your profile was updated.", "Your shared profile", "DM me, @mention",
                                 "Already in your profile.", "That addition would exceed", "Use up to 1,000 UTF-8 bytes",
-                                "With your permission, the six bots share", "I couldn’t access your profile.",
+                                "With your permission, the six AI Buddies share", "With your permission, the six bots share", "I couldn’t access your profile.",
                                 "I couldn’t DM you. Send me **profile**",
                                 "已清除", "还没配置", "暂时没连上", "🐳 先喘口气")):
                 continue

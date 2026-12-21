@@ -922,7 +922,7 @@ class Squad:
             return not forgets and self._forget_after.get(user,(-1,))[0] >= getattr(message,"id",0)
         if forgets:
             self._withdraw(user, getattr(message, "id", 0))
-            answer = "Memory cleared for all six bots. Your profile and nickname preferences are unchanged."
+            answer = "Memory cleared for all six AI Buddies. Your profile and nickname preferences are unchanged."
         if event := getattr(message, "id", None):
             if (i,event) in self._answered:
                 return
@@ -1386,7 +1386,7 @@ class Squad:
                     "In public chat, Reply to one of my messages to ask me directly, even with the ping off. "
                     "DeepSeek can check a buddy's name anywhere in a public message and decide who should answer, if anyone. "
                     "In public chat, one other AI Buddy can be invited to chime in. "
-                    "Your next follow-up goes to the last bot that answered. "
+                    "Your next follow-up goes to the last Buddy that answered. "
                     "DeepSeek handles chat and may check your follow-ups here for 3 minutes after each reply. "
                     "For a short reaction in public chat, DeepSeek may choose silence, one emoji or a short line. "
                     "Say “stop” to end. A public reply may use up to 20 nearby messages in the same "
@@ -1398,7 +1398,7 @@ class Squad:
                     "DM me **profile** to view, **profile add** to append, **profile set** to replace, **profile off** to pause, "
                     "**profile on** to resume or **profile delete** to erase and disable. "
                     "Tell Yuki “don’t call me that” to opt out of the nickname."
-                    + (" To become invisible to all six bots, use **Edit my roles** in #roles."
+                    + (" To become invisible to all six AI Buddies, use **Edit my roles** in #roles."
                        if visibility.enabled() else ""))
         day = brain.now().date().isoformat()
         lang = "zh" if re.search(r"[\u3400-\u9fff]", question) else "en"

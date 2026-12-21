@@ -347,7 +347,7 @@ class Store:
         if op == "off":
             if old.enabled:
                 self.write(uid, old, old.text, False)
-            return "Profile off. The six bots won’t use or update it."
+            return "Profile off. The six AI Buddies won’t use or update it."
         if op == "on":
             if not old.enabled:
                 self.write(uid, old, old.text, True)
@@ -359,7 +359,7 @@ class Store:
         return HELP
 
 
-HELP = ("With your permission, the six bots share one locally encrypted note of up to 1,000 UTF-8 bytes. "
+HELP = ("With your permission, the six AI Buddies share one locally encrypted note of up to 1,000 UTF-8 bytes. "
         "This can include small details like a snack you tried, a game you play or something you made. "
         "Only your own public requests can update it automatically. Only your chats send it to DeepSeek, "
         "including DMs. DM **profile on** to opt in, **profile add** plus text to append, **profile set** to replace, "

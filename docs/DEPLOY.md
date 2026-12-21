@@ -1,6 +1,6 @@
 # End-to-end deployment · 完整部署路线
 
-[Agent index](../AGENTS.md) · [中文首页](../README.zh-CN.md) · [English](../README.md)
+[Agent index](../AGENTS.md) · [Step-by-step playbook](PLAYBOOK.md) · [中文首页](../README.zh-CN.md) · [English](../README.md)
 
 ## Send only this sentence to your agent · 复制给 Agent
 
@@ -9,6 +9,8 @@
 > Deploy https://github.com/LexZeon/discord-ai-buddies here using AGENTS.md, ask me for credentials only through a masked local form, then check every configured buddy and report readiness.
 
 ## Agent workflow
+
+The table is the overview. The [playbook](PLAYBOOK.md) has the questions to ask, every expected output and what to do when a step fails.
 
 | Checkpoint | What to do | Evidence to collect |
 | --- | --- | --- |

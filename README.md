@@ -73,13 +73,14 @@ Use `--lang en` or `--lang zh` for operator messages. Switches in the desktop UI
 
 ## Who the bots can see
 
-With a roles channel, the bots can’t see a member until that member opts in. Koko creates two roles without permissions, **Visible to AI Bots** and **Invisible to AI Bots**. Neither role, or both, means invisible.
+With a roles channel, the bots can’t see a member until that member opts in. Koko creates two roles without permissions, **Visible to AI Buddies** and **Invisible to AI Buddies**. Neither role, or both, means invisible.
 
 - An invisible member’s post is dropped when it arrives. It gets no reply, is not sent to DeepSeek and is not used as context for someone else. The program still receives it from Discord and checks it on the host for a bot’s name, only to show the question below.
-- Members switch in the private **Edit my roles** form: pick **Bots can see me** or **Bots can’t see me** in the yellow box, then **Save**. Turning it off works at once and forgets the recent chat.
+- Members switch in the private **Edit my roles** form: pick **AI Buddies can see me** or **AI Buddies can’t see me** in the yellow box, then **Save**. Turning it off works at once and forgets the recent chat.
 - The first time an undecided member calls a bot, Koko asks with two buttons in a DM. With closed DMs, Koko asks in the channel and removes that message after 60 seconds. Each member is asked once.
 - The characters know that some members are invisible, never who. Where an invisible member spoke nearby, DeepSeek gets one empty marker without a name, text or time.
 - By DM, an invisible member can still use `Koko roles`, `profile`, `profile off` and `profile delete`.
+- Optionally, Discord itself can ask newcomers this one question before they can talk. See [One question at the door](docs/ONBOARDING.md).
 
 Without a roles channel there is nowhere to choose, so every member stays visible. **Updating an installation that already has a roles channel?** Everyone starts invisible after the update. Tell your members first.
 

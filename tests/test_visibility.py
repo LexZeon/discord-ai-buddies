@@ -19,6 +19,7 @@ import welcome
 
 ON, OFF = 901, 902
 IDS = {visibility.VISIBLE: ON, visibility.HIDDEN: OFF}
+SHOWN, UNSHOWN = visibility.TITLES[visibility.VISIBLE], visibility.TITLES[visibility.HIDDEN]
 STATES = {"neither": (), "invisible": (OFF,), "both": (ON, OFF), "unrelated": (77,)}
 
 
@@ -358,6 +359,13 @@ class OneQuestion(Base):
         self.assertEqual(self.asked(author), 1)
         self.model.assert_not_awaited()
 
+    async def test_both_roles_are_no_answer_so_the_question_still_comes(self):
+        for roles, asked in (((ON, OFF), 1), ((OFF,), 0), ((), 1)):
+            author = person(60 + len(roles), *roles)
+            await self.arrive(self.message("Koko are you there?", author), index=0)
+            self.assertEqual(self.asked(author), asked, roles)
+        self.model.assert_not_awaited()
+
     async def test_what_counts_as_calling(self):
         reply = dict(type=discord.MessageType.reply, reference=NS(
             type=discord.MessageReferenceType.default, channel_id=self.channel.id, guild_id=settings.GUILD_ID,
@@ -485,6 +493,7 @@ class Roles(unittest.IsolatedAsyncioTestCase):
         self.hidden = Mock()
         self.sight = visibility.Sight(self.hidden)
         self.on.sight = self.sight
+        self.guild.onboarding = AsyncMock(return_value=NS(enabled=False, prompts=[]))
         self.action.id = 990
         self.log = []
         for name in ("add_roles", "remove_roles"):
@@ -498,7 +507,10 @@ class Roles(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.sight.prepare(self.guild))
         self.assertTrue(await self.sight.prepare(self.guild))
         calls = self.guild.create_role.await_args_list
-        self.assertEqual([c.kwargs["name"] for c in calls], [visibility.VISIBLE, visibility.HIDDEN])
+        self.assertEqual([c.kwargs["name"] for c in calls], ["Visible to AI Buddies", "Invisible to AI Buddies"])
+        # An installation from before the new name keeps its roles and its file.
+        self.assertEqual(json.loads(visibility._registry().read_text(encoding="utf-8"))["roles"],
+                         {"Visible to AI Bots": self.roles[0].id, "Invisible to AI Bots": self.roles[1].id})
         for c in calls:
             self.assertEqual(c.kwargs["permissions"].value, 0)
             self.assertFalse(c.kwargs["mentionable"] or c.kwargs["hoist"])
@@ -516,7 +528,7 @@ class Roles(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(welcome._read().keys(), welcome.COLORS.keys())
 
     async def test_same_name_is_never_adopted_and_deleted_roles_wait_for_the_owner(self):
-        self.roles.append(self.role(visibility.VISIBLE.lower(), 15))
+        self.roles.append(self.role(SHOWN.lower(), 15))
         self.assertFalse(await self.sight.prepare(self.guild))
         self.assertNotIn(15, self.sight._ids.values())
         self.roles.clear()
@@ -528,7 +540,7 @@ class Roles(unittest.IsolatedAsyncioTestCase):
     async def test_interrupted_setup_continues(self):
         create = self.guild.create_role.side_effect
         self.guild.create_role.side_effect = lambda **kw: (_ for _ in ()).throw(http(discord.HTTPException, 500)) \
-            if kw["name"] == visibility.HIDDEN else create(**kw)
+            if kw["name"] == UNSHOWN else create(**kw)
         self.assertFalse(await self.sight.prepare(self.guild))
         self.guild.create_role.side_effect = create
         self.assertTrue(await self.sight.prepare(self.guild))
@@ -542,7 +554,7 @@ class Roles(unittest.IsolatedAsyncioTestCase):
         self.hidden.assert_not_called()
         self.log.clear()
         self.assertTrue((await self.sight.choose(self.guild, self.member.id, False, 3))[0])
-        self.assertEqual(self.log, [("remove", visibility.VISIBLE), ("add", visibility.HIDDEN)])
+        self.assertEqual(self.log, [("remove", SHOWN), ("add", UNSHOWN)])
         self.hidden.assert_called_once_with(self.member.id, 3)
         self.log.clear()
         self.member.add_roles.side_effect = http(discord.HTTPException, 500)
@@ -564,29 +576,47 @@ class Roles(unittest.IsolatedAsyncioTestCase):
         await self.sight.prepare(self.guild)
         for joining in (True, False):
             view = await self.form(joining=joining)
-            self.assertEqual(button_rows(view), [["Bots can see me", "Bots can’t see me"],
+            self.assertEqual(button_rows(view), [["AI Buddies can see me", "AI Buddies can’t see me"],
                                                  ["Yes, remember", "No thanks"], ["Save", "Skip all"]])
             self.assertEqual(words(view).count("## 👀 Visibility"), 1)
             self.assertLess(view.content_length(), 4000)
         self.assertIn(welcome.SIGHT_GUIDE, (await self.form(joining=True)).guide)
         view = await self.form()
-        self.assertEqual(self.lit(view), ["Bots can’t see me"])
-        self.assertIn("Right now: 🙈 **Bots can’t see me**", words(view))
+        self.assertEqual(self.lit(view), ["AI Buddies can’t see me"])
+        self.assertIn("Right now: 🙈 **AI Buddies can’t see me**", words(view))
         await view.save.callback(self.action)
         self.assertEqual(self.log, [])
         view = await self.form()
         await view.show_me.callback(self.action)
-        self.assertEqual(self.lit(view), ["Bots can see me"])
-        self.assertIn("Not saved yet: 👀 **Bots can see me**", words(view))
+        self.assertEqual(self.lit(view), ["AI Buddies can see me"])
+        self.assertIn("Not saved yet: 👀 **AI Buddies can see me**", words(view))
         self.assertEqual(self.log, [])
         await view.save.callback(self.action)
-        self.assertEqual(self.log, [("add", visibility.VISIBLE)])
+        self.assertEqual(self.log, [("add", SHOWN)])
         view = await self.form()
-        self.assertEqual(self.lit(view), ["Bots can see me"])
-        self.assertIn("Right now: 👀 **Bots can see me**", words(view))
+        self.assertEqual(self.lit(view), ["AI Buddies can see me"])
+        self.assertIn("Right now: 👀 **AI Buddies can see me**", words(view))
         await view.hide_me.callback(self.action)
         await view.save.callback(self.action)
         self.assertFalse(self.sight.sees(self.member))
+
+    async def test_join_form_never_undoes_the_answer_given_at_the_door(self):
+        await self.on.prepare(self.guild)
+        await self.sight.prepare(self.guild)
+        roles = list(self.sight.role_ids())
+        self.guild.onboarding.return_value = NS(enabled=True, prompts=[
+            NS(in_onboarding=True, required=True, options=[NS(role_ids={rid}) for rid in roles])])
+        for action, log in ((None, []), ("hide_me", [("remove", SHOWN), ("add", UNSHOWN)])):
+            self.member.roles, self.log[:] = [], []
+            view = await self.form(joining=True)
+            # The member picks "can see me" in Discord while the form is already open.
+            self.member.roles = [r for r in self.roles if r.name == SHOWN]
+            if action:
+                await getattr(view, action).callback(self.action)
+                self.assertEqual(self.lit(view), ["AI Buddies can’t see me"])
+            await view.save.callback(self.action)
+            self.assertEqual(self.log, log)
+            self.assertEqual(self.sight.sees(self.member), not action)
 
     async def test_koko_prepares_the_roles_when_connecting(self):
         await self.on.prepare(self.guild)

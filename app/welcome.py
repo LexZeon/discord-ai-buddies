@@ -5,6 +5,7 @@ import asyncio
 import json
 import time
 
+import aiohttp
 import discord
 
 import profiles
@@ -28,47 +29,53 @@ COLORS = dict(zip(AFFILIATION + INTERESTS + GOALS + STANCE, (
 AGAIN = "Reopen the picker in **#roles** or DM me **Koko roles** anytime."
 REASON = "Member requested optional club badges"
 CHAT_GUIDE = (
-    "**Chatting with the bots**\n"
-    "Say a bot’s name, @mention them or send a DM. In public chat you can also use **Reply** "
-    "on a bot’s message, even with the ping off. After each reply in a channel, "
+    "**Chatting with the AI Buddies**\n"
+    "They are AI chat bots. Say a Buddy’s name, @mention them or send a DM. In public chat you can also use **Reply** "
+    "on a Buddy’s message, even with the ping off. After each reply in a channel, "
     "you can follow up for 3 minutes without calling their name again. Say **stop** to end the chat.\n\n"
-    "In public chat, a bot can @ one other AI Buddy for a second take. Follow-ups go to the last "
-    "bot that answered you. Private chats stay with the bot you messaged.\n\n"
-    "DeepSeek processes chats and may check follow-ups. It can check a bot’s name anywhere in a "
+    "In public chat, a Buddy can @ one other AI Buddy for a second take. Follow-ups go to the last "
+    "Buddy that answered you. Private chats stay with the Buddy you messaged.\n\n"
+    "DeepSeek processes chats and may check follow-ups. It can check a Buddy’s name anywhere in a "
     "public message to decide who should answer, if anyone. For short reactions in public chat, "
     "it may choose silence, one emoji or a short line. Public replies can use your display name, "
     "channel and up to 20 posts from the same public text channel in the last 30 minutes, including "
     "other members’ messages, display names, times and who replied to whom. Questions about arrivals "
     "can include a public join notice. Keep sensitive details out of chat.\n\n"
     "In public text channels with auto-replies enabled (except **#roles**), an unanswered message "
-    "may be processed after one minute and one bot may tag you. Add **no reply** to skip "
+    "may be processed after one minute and one Buddy may tag you. Add **no reply** to skip "
     "plain-name checks and the automatic ping, and keep that message out of nearby context.\n\n"
-    "**Personal memory is off by default.** DM any bot **profile** to view yours, **profile on** to "
+    "**Personal memory is off by default.** DM any Buddy **profile** to view yours, **profile on** to "
     "opt in, **profile off** to pause or **profile delete** to erase it and turn it off."
 )
 CONSENT_QUESTION = (
     "## 📝 Profile\n"
-    "**Can the bots remember little things about you?** Off by default.\n"
-    "If you say yes, the six bots share one locally encrypted note (up to 1,000 UTF-8 bytes). "
+    "**Can the AI Buddies remember little things about you?** Off by default.\n"
+    "If you say yes, the six AI Buddies share one locally encrypted note (up to 1,000 UTF-8 bytes). "
     "It can include small things like a snack you tried or a project you finished. "
-    "Only your own public chats with a bot can update it automatically. Only chats you trigger "
+    "Only your own public chats with a Buddy can update it automatically. Only chats you trigger "
     "send your note to DeepSeek, including DMs. This choice is private and gives you no badge.\n"
-    "**No thanks** pauses an existing note. Pick neither to keep your setting. DM any bot **profile** to "
+    "**No thanks** pauses an existing note. Pick neither to keep your setting. DM any Buddy **profile** to "
     "read your note or **profile delete** to erase it."
 )
 SIGHT_QUESTION = (
     "## 👀 Visibility\n"
-    "**Can the AI bots see you?** Right now: {now}\n"
+    "**Can the AI Buddies see you?** Right now: {now}\n"
     "While they can’t, they skip your messages, never reply to you and send nothing you write to DeepSeek. "
-    "Pick **Bots can see me** to chat with them. You can switch back anytime. They stop at once and "
+    "Pick **AI Buddies can see me** to chat with them. You can switch back anytime. They stop at once and "
     "forget your recent chats."
 )
 SIGHT_GUIDE = (
-    "**The AI bots can’t see you by default.** They skip your messages, never reply to you and send "
+    "**The AI Buddies can’t see you by default.** They skip your messages, never reply to you and send "
     "nothing you write to DeepSeek. To chat with them, open **Edit my roles** in **#roles**, pick "
-    "**Bots can see me**, then **Save**. Switch back anytime. They stop at once and forget your recent chats."
+    "**AI Buddies can see me**, then **Save**. Switch back anytime. They stop at once and forget your recent chats."
 )
-SEEN, UNSEEN = "👀 **Bots can see me**", "🙈 **Bots can’t see me**"
+JOIN_GUIDE = (
+    "**The AI Buddies see you only if you picked “AI Buddies can see me” when you joined.** Otherwise they skip your "
+    "messages, never reply to you and send nothing you write to DeepSeek. Switch anytime with "
+    "**Edit my roles** in **#roles**. Turning it off works at once, and they forget your recent chats."
+)
+AT_THE_DOOR = "**your answer when you joined**"
+SEEN, UNSEEN = "👀 **AI Buddies can see me**", "🙈 **AI Buddies can’t see me**"
 UNSAVED = "Nothing changes until you tap **Save**."
 BLUE, YELLOW, PINK = 0x347FDA, 0xFEE75C, 0xEB459E
 
@@ -175,6 +182,20 @@ class Onboarding:
             return False
         return bool(await self._deliver(member, member.send, private=False, joining=joining))
 
+    async def _asked_by_discord(self, guild):
+        """Whether Discord's own join question already asks about visibility. Any doubt means Koko asks."""
+        roles = self.sight.role_ids() if self.sight else frozenset()
+        if len(roles) != 2:
+            return False
+        try:
+            found = await asyncio.wait_for(guild.onboarding(), timeout=5)
+            return bool(found.enabled and any(
+                prompt.in_onboarding and prompt.required
+                and roles <= {rid for option in prompt.options for rid in option.role_ids}
+                for prompt in found.prompts))
+        except (discord.DiscordException, aiohttp.ClientError, OSError, asyncio.TimeoutError):
+            return False
+
     async def open_private(self, interaction):
         """Use only after the #roles button has deferred an ephemeral response."""
         guild = self.client.get_guild(settings.GUILD_ID)
@@ -210,7 +231,9 @@ class Onboarding:
         except (OSError, ValueError):
             current = set()
         sight = self.sight if self.sight and self.sight.ready(self.client.get_guild(settings.GUILD_ID)) else None
-        view = Survey(self, member.id, current, private=private, joining=joining,
+        # A newcomer may still be answering at the door, so don't call the current roles their choice.
+        asked = bool(joining and sight and await self._asked_by_discord(member.guild))
+        view = Survey(self, member.id, current, private=private, joining=joining, asked=asked,
                       visible=sight.sees(member) if sight else None)
         try:
             view.message = await deliver(view=view, allowed_mentions=discord.AllowedMentions.none())
@@ -335,7 +358,7 @@ def closed(text, guide=None):
 
 
 class Survey(discord.ui.LayoutView):
-    def __init__(self, owner, user_id, current, *, private=False, visible=None, joining=False):
+    def __init__(self, owner, user_id, current, *, private=False, visible=None, joining=False, asked=False):
         super().__init__(timeout=840 if private else 900)
         # The original interaction expires after 15 minutes, even if the user is still active.
         self.deadline = time.monotonic() + 840 if private else None
@@ -343,11 +366,12 @@ class Survey(discord.ui.LayoutView):
         self.message, self.choices = None, {}
         self.consent = None
         # None means untouched. Saving an untouched switch never changes a role.
-        self.visible, self.sight_choice = visible, None
+        self.visible, self.sight_choice, self.asked = visible, None, asked
         # The chat guide of the welcome DM stays there when the form closes.
         self.guide = None
         if joining:
-            self.guide = CHAT_GUIDE if visible is None else SIGHT_GUIDE + "\n\n" + CHAT_GUIDE
+            sight = JOIN_GUIDE if asked else SIGHT_GUIDE if visible is not None else ""
+            self.guide = (sight + "\n\n" + CHAT_GUIDE).strip()
         try:
             self.revision = owner.profiles.revision(user_id)
         except OSError:
@@ -371,10 +395,10 @@ class Survey(discord.ui.LayoutView):
             badges += [text(f"**{question}**"), row(Menu(i, current))]
         self.add_item(box(*badges, accent_colour=BLUE))
         # The two privacy choices sit right above Save, where Discord opens a new message.
-        self.show_me = Press(self.see, label="Bots can see me", emoji="👀")
-        self.hide_me = Press(self.unsee, label="Bots can’t see me", emoji="🙈")
+        self.show_me = Press(self.see, label="AI Buddies can see me", emoji="👀")
+        self.hide_me = Press(self.unsee, label="AI Buddies can’t see me", emoji="🙈")
         if visible is not None:
-            self.add_item(box(text(SIGHT_QUESTION.format(now=SEEN if visible else UNSEEN)),
+            self.add_item(box(text(SIGHT_QUESTION.format(now=AT_THE_DOOR if asked else SEEN if visible else UNSEEN)),
                               row(self.show_me, self.hide_me), accent_colour=YELLOW))
         self.allow_memory = Press(self.remember, label="Yes, remember", style=plain)
         self.decline_memory = Press(self.dont_remember, label="No thanks", style=plain)
@@ -432,6 +456,8 @@ class Survey(discord.ui.LayoutView):
         on, off = discord.ButtonStyle.primary, discord.ButtonStyle.secondary
         seen = self.visible if self.sight_choice is None else self.sight_choice
         self.show_me.style, self.hide_me.style = (on, off) if seen else (off, on)
+        if self.asked and self.sight_choice is None:
+            self.show_me.style = self.hide_me.style = off
         for item, value in ((self.allow_memory, True), (self.decline_memory, False)):
             item.style = on if self.consent is value else off
             item.emoji = "✅" if self.consent is value else None
