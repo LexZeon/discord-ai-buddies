@@ -49,6 +49,7 @@ class Turn:
         self.referent=referent
         self.contribution=""
         self.invitation=""
+        self._greetings={}
         self.single_sentence=False
         self.memory = False
         self.candidates={}
@@ -63,6 +64,21 @@ class Turn:
     def directed(self):
         return bool(self.available and self.plan.explicit and (self.plan.choices
                     or self.plan.target in self.available.values()))
+
+    def prepare(self,voice,question):
+        """Prepare visible lines for explicit calls, never for voluntary invitations."""
+        self.single_sentence=acting.single_sentence(question)
+        self._greetings={}
+        if self.plan.intent==buddies.Intent.INVITE and not self.plan.host_clause:
+            self._greetings={name:buddies.call_line(voice,index,question)
+                             for name,index in self.available.items() if index!=voice}
+
+    @property
+    def arrival_line(self):
+        """Only an independently resolved member request survives invalid model data."""
+        if self.plan.arrival_only and tuple(self.available.values())==(self.plan.target,):
+            return self._greetings.get(cast.EN[self.plan.target],"")
+        return ""
 
     def definitions(self):
         tools=[]
@@ -90,6 +106,7 @@ class Turn:
                      "self-contained and unambiguous. Name the side or job they should take. "
                      "No answer on their behalf, IDs, other mentions, or private notes.")}, **facts},
                 ["buddy","reply"]+([] if self.plan.call_only else ["focus"])+
+                (["contribution"] if self.plan.host_clause else [])+
                 (["evidence"] if self.memory else [])))
         if self.memory and not self.directed:
             tools.append(_function("remember_profile",
@@ -134,6 +151,16 @@ class Turn:
             return ""
         spec=next((t["function"]["parameters"] for t in self.definitions()
                    if t["function"]["name"]==name),None)
+        if name=="invite_buddy" and self._greetings and isinstance(args,dict):
+            # Some providers return just a selection for a summons. The local
+            # line carries no model content and the normal schema checks below
+            # still apply to the recipient, extra fields and memory evidence.
+            if self.arrival_line:
+                args.setdefault("focus","member")
+            who=args.get("buddy")
+            if (isinstance(who,str) and who in self._greetings
+                    and args.get("focus")=="member" and not args.get("contribution")):
+                args.setdefault("reply",self._greetings[who])
         if name=="invite_buddy" and self.plan.call_only and isinstance(args,dict):
             # Accept old provider responses only when the extra fields are inert.
             if args.get("focus")=="member":
@@ -161,7 +188,7 @@ class Turn:
                     or re.search(r"[\x60]|(?:^|\n)\s*>",line)):
                 return ""
             contribution=buddies.host_part(contribution,peer)
-            if re.search(r"[@＠]",contribution):
+            if (self.plan.host_clause and not contribution) or re.search(r"[@＠]",contribution):
                 return ""
             if self.single_sentence:
                 contribution=acting.single_contribution(contribution)

@@ -28,6 +28,20 @@ Only after the owner authorizes posts in a specific channel, use a human Discord
 
 只在获准的频道用正常 Discord 客户端测试。先点名，再试关闭提醒的 Reply 和三分钟内不重复点名的追问。测试互相 @ 时观察是否是真正可点击的提及，以及有没有循环刷屏。档案只用空白的自愿测试账号，使用虚构偏好。无需把聊天原文、服务器截图、成员资料或密钥复制到报告里。
 
+### Check a handoff · 核对角色接话
+
+Use `python deploy.py --check` for simulated checks with fake accounts. To verify actual delivery in an approved test channel, wait for each exchange to finish before starting the next one.
+
+| Example | Expected behavior | 预期表现 |
+| --- | --- | --- |
+| `Rika, who is the whale? Just the name.` | A name alone. No ping. | 只报名字，无人接话。 |
+| `Mimi, start a story about a kite, then ask Zeno to finish it.` | Mimi opens the story and mentions Zeno. Zeno replies to the invitation with an ending. | Mimi 先写开头并提及 Zeno，Zeno 引用邀请写结尾。 |
+| `Rika, @who says "bloop"?` | Type the @ as plain punctuation. Rika mentions Koko. Koko greets the member without continuing the story. | 手动输入普通 @ 字符。Rika 提及 Koko，Koko 以自己的口吻打招呼，不沿用旧故事。 |
+
+Count the host reply, the clickable app mention and the guest's reply separately. A guest can join once per member turn. Confirm that the reply references the invitation. If it fails, record the step and the app version. Keep chat logs and tool arguments private.
+
+分别核对首答、可点击的角色提及和受邀角色的引用回复。每条成员消息最多邀请一位搭档。遇到漏回时记录出错的步骤和应用版本，避免公开原始聊天与模型工具参数。
+
 ## Troubleshooting · 排错
 
 For memory checks, start with an opted-in, disposable profile. Try a clear preference and a small completed activity in separate public turns. Check the byte count privately via a different buddy. A guess, a friend’s story, or a line marked `don’t save this` should leave it unchanged. A reply to the same account in DM can use the note without adding to it. Earlier posts are never imported. Inspect the count only in reports.

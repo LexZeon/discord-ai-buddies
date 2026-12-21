@@ -34,6 +34,21 @@ import role_panel
 import reaction_roles
 
 
+def _guest_context(visible,guest_line=""):
+    """Split the final visible text once. Only share independently safe parts."""
+    contribution=""
+    if guest_line and visible.endswith(guest_line):
+        contribution=visible[:-len(guest_line)].strip()
+        visible=guest_line
+    else:
+        guest_line=""
+    if not visible or followup.private_text(followup.assistant_excerpt(visible)):
+        return "",""
+    if contribution and followup.private_text(followup.assistant_excerpt(contribution)):
+        contribution=""
+    return guest_line or nearby.bot_excerpt(visible),nearby.bot_excerpt(contribution,limit=400) if contribution else ""
+
+
 def _can_reply(channel):
     """Check the posting account, including the distinct forum reply permission."""
     if not isinstance(channel, (discord.TextChannel, discord.Thread)):
@@ -903,7 +918,11 @@ class Squad:
             answer = yuki.render(answer, "", allowed=False)
             if changed and history.get(memory_key) is generated:
                 generated[1][-1]["content"] = yuki.render(generated[1][-1]["content"], "", allowed=False)
-        if actions and actions.invalid:
+        # Permission for a single, unambiguous summons comes from the member.
+        # A malformed tool result supplies neither a recipient nor any text.
+        # Voluntary exchanges and ambiguous references always fail closed.
+        direct_arrival=plan.arrival_only and plan.target in available
+        if actions and actions.invalid and not direct_arrival:
             available,wanted=(),None
         elif actions and actions.peer in available:
             wanted=actions.peer
@@ -916,7 +935,7 @@ class Squad:
                 wanted=available[0]
         if (invite_ready and plan.intent in (buddies.Intent.REFER,buddies.Intent.INVITE)
                 and wanted in available and not (actions and actions.peer in available)
-                and (buddies.choose(answer,available)!=wanted or buddies.deflects(answer))):
+                and (direct_arrival or buddies.choose(answer,available)!=wanted or buddies.deflects(answer))):
             # Even a plain mention or a deflection must fulfill a clear summons.
             answer=buddies.call_line(voice,wanted,question)
             generated[1][-1]["content"]=buddies.plain(answer)
@@ -925,8 +944,18 @@ class Squad:
             peer = (actions.peer if actions and actions.peer in available
                     else buddies.choose(answer,available,wanted))
         invitation = buddies.plain(answer)
-        if peer is not None and followup.private_text(followup.assistant_excerpt(invitation)):
-            peer=None
+        if peer is not None:
+            # Never transmit raw tool arguments or a rejected host paragraph.
+            separate=actions and actions.peer==peer and not actions.invalid and (plan.explicit or actions.contribution)
+            quote,contribution=_guest_context(invitation,actions.invitation if separate else "")
+            if not quote:
+                if direct_arrival:
+                    answer=buddies.call_line(voice,peer,question)
+                    invitation=buddies.plain(answer)
+                    generated[1][-1]["content"]=invitation
+                    quote=invitation
+                else:
+                    peer=None
         if peer is not None and (self._peer_channel(peer,cid) is None or len(self._recent)>=30
                                  or self._voices[peer].chat_limit(key)):
             invitation=f"I can’t reach {cast.EN[peer]} in this channel right now."
@@ -965,9 +994,9 @@ class Squad:
         if peer is not None:
             job=plan.job(actions.focus,contributed=bool(actions.contribution))
             task=prior if job==buddies.Job.TAKE_OVER and prior else question
-            await self._guest_reply(message,posted,voice,peer,task,invitation,turn=invite_turn,
+            await self._guest_reply(message,posted,voice,peer,task,quote,turn=invite_turn,
                                     job=job,assigned=plan.explicit or bool(actions.contribution),
-                                    guest_line=actions.invitation)
+                                    contribution=contribution)
 
     def _peer_channel(self,index,cid):
         client=self._listeners.get(index)
@@ -995,7 +1024,7 @@ class Squad:
                      and not self._voices[j].chat_limit(key))
 
     async def _guest_reply(self,message,posted,host,peer,question,invitation,*,turn,job,assigned,
-                           guest_line=""):
+                           contribution=""):
         """Only a confirmed human turn can invite. Never listen to bot mentions as triggers."""
         cid,user,mid=message.channel.id,message.author.id,message.id
         key=(cid,user)
@@ -1014,15 +1043,9 @@ class Squad:
             scene=nearby.scene(message,"buddy_invite")
             if not scene:
                 return
-            # The guest receives only confirmed visible words. Keep their task
-            # whole even if the host used most of the space to make a case.
-            quote=nearby.bot_excerpt(invitation)
-            if guest_line and invitation.endswith(guest_line) and assigned:
-                quote=guest_line
-                contribution=invitation[:-len(guest_line)].strip()
-                if contribution:
-                    scene["host_contribution"]=nearby.bot_excerpt(contribution,limit=400)
-            scene.update(invited_by=cast.EN[host],invitation=quote)
+            if contribution:
+                scene["host_contribution"]=contribution
+            scene.update(invited_by=cast.EN[host],invitation=invitation)
             if job==buddies.Job.TAKE_OVER:
                 scene["requested_switch"]=True
             elif job==buddies.Job.ARRIVE:

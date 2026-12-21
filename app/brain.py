@@ -126,23 +126,38 @@ class DeepSeek:
                 choice = data["choices"][0]
                 response = choice["message"]
                 content = response.get("content")
+                if choice.get("finish_reason")=="content_filter":
+                    raise ServiceError("DeepSeek 未返回文字。", "invalid")
+                assigned=bool(actions and actions.directed and actions.plan.host_clause and "tools" in payload)
                 if response.get("tool_calls"):
                     if not actions or "tools" not in payload:
                         raise ServiceError("Unexpected tool call.", "invalid")
                     result=actions.decode(response["tool_calls"] if choice.get("finish_reason")=="tool_calls" else [])
                     if result:
                         return result
+                    if actions.arrival_line:
+                        # Discard the entire invalid response. No extra model
+                        # request is needed for a pre-authorized greeting.
+                        return actions.arrival_line
+                if assigned:
+                    # No publication, memory or mention until both parts are
+                    # valid. Regenerate once with the same fixed capabilities.
+                    if attempt:
+                        raise ServiceError("Incomplete invitation.", "invalid")
+                    prompt=messages[0]["content"]+"\nUse invite_buddy once. Write your own part in contribution and the guest's task in reply."
+                    payload=dict(payload,messages=[dict(messages[0],content=prompt),*messages[1:]])
+                    continue
+                if response.get("tool_calls"):
                     # No action on malformed arguments. An ordinary answer may
                     # still be usable, or the one blank-reply retry can recover.
-                    payload.pop("tools")
-                    payload.pop("tool_choice")
+                    payload={k:v for k,v in payload.items() if k not in ("tools","tool_choice")}
                     payload["messages"]=[dict(messages[0],content=messages[0]["content"]+
                         "\nAnswer in plain conversational text only. No tools or markup."),*messages[1:]]
             except (TypeError, KeyError, IndexError, AttributeError):
                 raise ServiceError("DeepSeek 返回格式异常。", "invalid") from None
             if isinstance(content,str) and content.strip() and (json_mode or profiles.split_note(content)[0]):
                 return content.strip()
-            if (content is not None and not isinstance(content,str)) or choice.get("finish_reason")=="content_filter":
+            if content is not None and not isinstance(content,str):
                 raise ServiceError("DeepSeek 未返回文字。", "invalid")
             if not attempt and not json_mode:
                 await asyncio.sleep(0.3)
@@ -411,6 +426,11 @@ class Conversation:
             elif summoned:
                 prompt += ("\nYou are already here. Your teammate has made the mention successfully. "
                            "Address the person who called you, without explaining any mechanics or permissions.")
+                if (plan.intent==buddies.Intent.INVITE and plan.target==self.voice and (self.voice!=yuki.INDEX or allow_zako)
+                        and (cue:=buddies.arrival_trait(self.voice,question))):
+                    quote["called_for"]=cue
+                    prompt += ("\nThe member called you for the trait in called_for. Show it in your reply. "
+                               "If it is a catchphrase or sound, say it once naturally in their language.")
             else:
                 if not quote.get("assigned"):
                     quote["original_member_question"]=question
@@ -458,7 +478,7 @@ class Conversation:
             complete = self.complete
             if self.tool_calls:
                 actions = actions or chat_tools.Turn(available)
-                actions.single_sentence=acting.single_sentence(question)
+                actions.prepare(self.voice,question)
                 complete = partial(self.complete,actions=actions)
             else:
                 actions = None
