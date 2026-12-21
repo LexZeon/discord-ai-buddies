@@ -28,8 +28,9 @@ def response(text=None, *calls):
     return {"choices":[{"message":message,"finish_reason":"tool_calls" if calls else "stop"}]}
 
 
-def invite(to, line, focus="invitation", **extra):
-    return response(None,function("invite_buddy",buddy=to,reply=line,focus=focus,**extra))
+def invite(to, line, focus="invitation", contribution="", **extra):
+    return response(None,function("invite_buddy",buddy=to,reply=line,focus=focus,
+                                 contribution=contribution,**extra))
 
 
 def definitions(call):
@@ -120,7 +121,8 @@ class SixClients(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(spec["enum"]),set(cast.EN[1:]))
         self.assertEqual(definitions(guest),{})
         messages=guest.args[1]["messages"]
-        self.assertEqual(messages[-1]["content"],TRAIT_SUMMON)
+        self.assertNotIn(TRAIT_SUMMON,str(messages[1:]))
+        self.assertIn("受邀到场",messages[-1]["content"])
         self.assertTrue(json.loads(messages[-2]["content"])["summoned"])
         self.ready()
         again=await self.deliver(mid=102,text="再逗逗我")
@@ -157,7 +159,9 @@ class SixClients(unittest.IsolatedAsyncioTestCase):
         self.ready()
         copies=await self.deliver(mid=201,text="叫她出来")
         self.check_pair(copies,4,2)
-        self.assertEqual(self.api.request.await_args.args[1]["messages"][-1]["content"],"叫她出来")
+        latest=self.api.request.await_args.args[1]["messages"]
+        self.assertNotIn("叫她出来",str(latest[1:]))
+        self.assertIn("受邀到场",latest[-1]["content"])
 
     async def test_expired_subject_and_different_member_do_not_inherit_a_name(self):
         self.api.request.return_value=response("That's Yuki.")

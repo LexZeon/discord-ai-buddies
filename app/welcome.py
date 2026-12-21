@@ -49,8 +49,9 @@ CHAT_GUIDE = (
     "opt in, **profile off** to pause or **profile delete** to erase it and turn it off."
 )
 CONSENT_QUESTION = (
-    "**5 · Can we remember your interests and preferences?**\n"
+    "**5 · Can we remember your interests, preferences and everyday moments?**\n"
     "If you opt in, the six bots share one locally encrypted note (up to 1,000 UTF-8 bytes). "
+    "It can include small things like a snack you tried or a project you finished. "
     "Only your own public chats with a bot can update it automatically. Only chats you trigger "
     "send your note to DeepSeek, including DMs. This choice is private and gives you no badge.\n"
     "Choose **Yes, remember** or **No thanks**, then **Save**. Off by default. "

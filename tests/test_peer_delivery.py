@@ -1,5 +1,6 @@
 """Synthetic, offline tests for a single guest in a busy public channel."""
 import asyncio
+import json
 import time
 import unittest
 from types import SimpleNamespace as NS
@@ -74,7 +75,15 @@ class BusyRoom(unittest.IsolatedAsyncioTestCase):
         enum=fixtures.definitions(host)["invite_buddy"]["properties"]["buddy"]["enum"]
         self.assertEqual(enum,["Niko","Mimi","Zeno"])
         self.assertNotIn("@",host.args[1]["messages"][-1]["content"])
-        self.assertEqual(guest.args[1]["messages"][-1]["content"],"Who can run a puzzle night?")
+        msgs=guest.args[1]["messages"]
+        scene=json.loads(msgs[-2]["content"])
+        self.assertIn("Who can run a puzzle night?",str(host.args[1]["messages"]))
+        self.assertNotIn("referent",scene)
+        self.assertTrue(scene["summoned"])
+        self.assertNotIn("requested_switch",scene)
+        self.assertIn("You have arrived",msgs[-1]["content"])
+        self.assertNotIn("ping them",str(msgs[1:]))
+        self.assertNotIn("Who can run",str(msgs[1:]))
         self.assertFalse(fixtures.definitions(guest))
 
     async def test_repeated_host_name_and_plain_answer_still_create_one_real_mention(self):

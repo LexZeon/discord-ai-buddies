@@ -30,6 +30,10 @@ Only after the owner authorizes posts in a specific channel, use a human Discord
 
 ## Troubleshooting · 排错
 
+For memory checks, start with an opted-in, disposable profile. Try a clear preference and a small completed activity in separate public turns. Check the byte count privately via a different buddy. A guess, a friend’s story, or a line marked `don’t save this` should leave it unchanged. A reply to the same account in DM can use the note without adding to it. Earlier posts are never imported. Inspect the count only in reports.
+
+验证档案时先使用已同意测试的空白账号。在公开频道分别说一项喜好和刚完成的一件小事，私信另一位角色查看字节数。猜测、朋友的事和加了“别记这条”的消息都不应改变档案。私聊可使用已有档案，聊天内容不会自动写入。旧消息不会补录，报告只写字节数。
+
 | Symptom / 现象 | Recommended action / 处理 |
 | --- | --- |
 | No Python, venv or Tk / 缺 Python 或界面库 | Use CPython 3.13 with pip and venv. Install Tk for the panel or use a private terminal. 可用已有 uv 启动，见[部署手册](DEPLOY.md)。 |

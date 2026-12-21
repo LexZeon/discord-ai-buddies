@@ -89,12 +89,35 @@ def wants_brief(question, note=""):
     return any(_BRIEF_PREF.fullmatch(part.strip(" .。!！")) for part in re.split("[；;]",note))
 
 
+def single_sentence(question):
+    """Only a length constraint in the host's own task applies to its answer."""
+    own=re.split(r"\b(?:then|afterwards|invite|ask|tag|ping|hand (?:it|the mic) to)\b|"
+                 r"再(?:叫|请|让)|然后|接着|邀请",question,1,flags=re.I)[0]
+    return bool(re.search(r"\b(?:one|1|a single)[ -](?:short |brief )?sentence\b|(?:一|1)句话?",own,re.I)
+                and not _FORMATTED.search(own) and not _EXPAND.search(own))
+
+
+def single_contribution(text):
+    """Keep the whole argument, including qualifications, in one spoken line."""
+    if re.search(r"[\x60\n]|\b(?:[A-Za-z]\.){2,}|(?:https?://)",text):
+        return text
+    # Do not split decimal points, abbreviations in names, or ellipses.
+    text=re.sub(r"(?<!\.)[.!?](?=\s+[A-Z])\s+"," — ",text)
+    return re.sub(r"[。！？]\s*(?=[\u3400-\u9fff])","，",text)
+
+
 async def generate(complete, messages, note=""):
     """Honor this turn's request immediately, before an optional memory write."""
-    if not wants_brief(messages[-1]["content"], note):
+    question=messages[-1]["content"]
+    one=single_sentence(question)
+    if not one and not wants_brief(question, note):
         return await complete(messages)
     system = dict(messages[0])
-    system["content"] += _BRIEF_HINT
+    system["content"] += (
+        "\nAnswer your part in exactly ONE complete sentence. Put the substance first. "
+        "Omit introductory remarks, afterthoughts and extra catchphrases. "
+        "If inviting a teammate, this limit applies to contribution. Keep the invitation separate."
+        if one else _BRIEF_HINT)
     answer = await complete([system,*messages[1:]])
     # Keep whole sentences. Preserve structured answers such as code, tables and lists.
     if isinstance(answer,str) and not re.search(r"[\x60|]|^\s*(?:[-*+#>]|[0-9]+[.)])\s", answer,re.M):

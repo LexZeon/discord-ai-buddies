@@ -650,9 +650,8 @@ class Squad:
         previous = self.follow.active(cid,user,i)
         continuing = False
         reaction = None
-        request = None
-        bringing = False
-        candidates_from_reply = ()
+        plan=buddies.Plan()
+        referent=None
         prior = None
         if not dm and names and nearby.public_room(message):
             words = buddies.normalize_ping(target[1] if target else message.content)
@@ -663,15 +662,13 @@ class Squad:
                     and not getattr(message,"role_mentions",()) and not getattr(message,"mention_everyone",False)
                     and brain.sanitize(words)==words.strip()):
                 recent_answer=self._last_buddy_answer(cid,user)
-                request = buddies.request(words,recent_answer)
-                bringing = (request.summon if request else buddies.asks_for_buddy(words))
-                if request and request.summon and recent_answer:
-                    candidates_from_reply=buddies.shortlist(words,recent_answer,i)
-                    if candidates_from_reply:
-                        prior=self._topics[cid][-1].question
+                plan=buddies.Plan.read(words,recent_answer,i)
+                if plan.intent==buddies.Intent.REFER and plan.choices:
+                    t=self._topics[cid][-1]
+                    referent={"speaker":cast.EN[t.voice],"question":t.question,"answer":t.answer}
         if (not dm and not name_turn and names and not mentions and not getattr(message,"reference",None)
-                and not cast.called(message.content) and (request or bringing)):
-            requested = request.target if request else None
+                and not cast.called(message.content) and plan.explicit):
+            requested = plan.target
             if requested is not None or previous is not None:
                 # Let the current speaker hand the mic over. Without an active
                 # exchange the requested bot can just answer the person directly.
@@ -835,16 +832,13 @@ class Squad:
         if answer is None:
             try:
                 if not dm and names and i==voice and not no_chat and reaction is None:
-                    available=self._available_peers(message,voice,question)
-                    wanted=request.target if request else None
-                    if candidates_from_reply:
-                        available=tuple(j for j in candidates_from_reply if j in available)
-                        wanted=None
-                        if not available:
-                            answer="I can’t reach those buddies in this channel right now."
-                    elif request and request.summon and wanted is None:
-                        available=()
+                    live=self._available_peers(message,voice,question)
+                    available=plan.permitted(live,question)
+                    wanted=plan.target
+                    if plan.ambiguous:
                         answer=buddies.clarification(question)
+                    elif plan.choices and not available:
+                        answer="I can’t reach those buddies in this channel right now."
                     elif wanted==voice:
                         available=()
                     elif wanted is not None and wanted!=voice and wanted not in available:
@@ -852,7 +846,7 @@ class Squad:
                         available=()
                     if available and not invite_turn and mid:
                         invite_turn=self._track_name(message,previous,claimed=True)
-                    if request and not request.summon and wanted in available:
+                    if plan.intent==buddies.Intent.SWITCH and wanted in available:
                         prior=next((t.question for t in reversed(self._topics.get(cid,())) if t.user==user
                                     and t.voice==voice and time.monotonic()-t.when<180 and t.mid!=mid),None)
                     if answer:
@@ -860,13 +854,12 @@ class Squad:
                 if answer is None:
                     # A literal name is binding. Descriptions are resolved by
                     # DeepSeek with the live roster; local clues are a fallback.
-                    named = wanted is not None and (not bringing or buddies.names(wanted,question))
                     if available:
-                        actions = chat_tools.Turn((wanted,) if named else available)
+                        actions=chat_tools.Turn(available,plan=plan,referent=referent)
                     answer = await self._answer(voice, memory_key, question, command,
                                                 direct=not continuing and not dm,
                                                 source=message if not dm and names else None, card=card,
-                                                available=available, wanted=wanted if named or not available else None,
+                                                available=available, wanted=wanted if len(available)<=1 else None,
                                                 actions=actions, reaction=reaction, name_context=name_context,
                                                 direct_reply=reply_voice is not None)
             except Exception as exc:
@@ -893,7 +886,7 @@ class Squad:
                 else:
                     history[memory_key] = before
         may_invite=bool(available and self._invite_valid(message,invite_turn))
-        if not dm and ((continuing and not (may_invite and (request or bringing))
+        if not dm and ((continuing and not (may_invite and plan.explicit)
                         and (self.follow.active(cid,user,i)!=voice or not self._current(cid,mid,user)))
                        or (mid and self._interrupted.get(cid,(0,))[0] == mid)):
             discard_unsent()
@@ -914,16 +907,15 @@ class Squad:
             available,wanted=(),None
         elif actions and actions.peer in available:
             wanted=actions.peer
-            if not request or request.summon:
-                bringing = bringing or actions.focus=="member"
         invite_ready=(may_invite and changed and not is_brief and not no_chat and self._has_key)
-        if candidates_from_reply and available and wanted is None:
+        if plan.choices and available and wanted is None:
             # One human request gets at most one guest. Prefer the model's
             # pick and fall back to the first live name in the confirmed list.
             wanted=buddies.choose(answer,available)
             if wanted is None:
                 wanted=available[0]
-        if (invite_ready and bringing and wanted in available
+        if (invite_ready and plan.intent in (buddies.Intent.REFER,buddies.Intent.INVITE)
+                and wanted in available and not (actions and actions.peer in available)
                 and (buddies.choose(answer,available)!=wanted or buddies.deflects(answer))):
             # Even a plain mention or a deflection must fulfill a clear summons.
             answer=buddies.call_line(voice,wanted,question)
@@ -971,9 +963,11 @@ class Squad:
             discard_unsent()
             raise
         if peer is not None:
-            await self._guest_reply(message,posted,voice,peer,prior or question,invitation,
-                                    turn=invite_turn, requested_switch=bool(request and wanted==peer) or bringing,
-                                    summoned=bringing and not prior)
+            job=plan.job(actions.focus,contributed=bool(actions.contribution))
+            task=prior if job==buddies.Job.TAKE_OVER and prior else question
+            await self._guest_reply(message,posted,voice,peer,task,invitation,turn=invite_turn,
+                                    job=job,assigned=plan.explicit or bool(actions.contribution),
+                                    guest_line=actions.invitation)
 
     def _peer_channel(self,index,cid):
         client=self._listeners.get(index)
@@ -1000,7 +994,8 @@ class Squad:
         return tuple(j for j in self._listeners if j!=voice and self._peer_channel(j,message.channel.id)
                      and not self._voices[j].chat_limit(key))
 
-    async def _guest_reply(self,message,posted,host,peer,question,invitation,*,turn,requested_switch=False,summoned=False):
+    async def _guest_reply(self,message,posted,host,peer,question,invitation,*,turn,job,assigned,
+                           guest_line=""):
         """Only a confirmed human turn can invite. Never listen to bot mentions as triggers."""
         cid,user,mid=message.channel.id,message.author.id,message.id
         key=(cid,user)
@@ -1019,15 +1014,24 @@ class Squad:
             scene=nearby.scene(message,"buddy_invite")
             if not scene:
                 return
-            quote=(invitation if len(invitation)<=nearby.MAX_TEXT else
-                   invitation[:72]+" … "+invitation[-(nearby.MAX_TEXT-75):])
+            # The guest receives only confirmed visible words. Keep their task
+            # whole even if the host used most of the space to make a case.
+            quote=nearby.bot_excerpt(invitation)
+            if guest_line and invitation.endswith(guest_line) and assigned:
+                quote=guest_line
+                contribution=invitation[:-len(guest_line)].strip()
+                if contribution:
+                    scene["host_contribution"]=nearby.bot_excerpt(contribution,limit=400)
             scene.update(invited_by=cast.EN[host],invitation=quote)
-            if requested_switch:
+            if job==buddies.Job.TAKE_OVER:
                 scene["requested_switch"]=True
-            if summoned:
+            elif job==buddies.Job.ARRIVE:
                 scene["summoned"]=True
+            elif assigned:
+                scene["assigned"]=True
             # The inviter is part of the eight-message context budget.
-            excerpts=nearby.with_invitation(await self._nearby(message),scene["invitation"])
+            excerpts=([] if assigned or job==buddies.Job.ARRIVE else
+                      nearby.with_invitation(await self._nearby(message),scene["invitation"]))
             if not current():
                 return
             card=self._card_turn(message,question,learn=False)
@@ -1236,7 +1240,8 @@ class Squad:
                     "public text channel from the past 5 minutes, including display names, channel, times, "
                     "reply links and relevant public join notices. Add “no reply” to skip the automatic ping and nearby quotes.\n"
                     "Personal profiles are off by default. Opt in on Koko’s welcome form or DM **profile on**. "
-                    "Only your own chats use your 1,000-byte profile. Your public chats can update it. "
+                    "Only your own chats use your 1,000-byte profile. Public chats can save your preferences, "
+                    "small wins and everyday activities. Say “don’t save this” to skip a memory. "
                     "DM me **profile** to view, **profile add** to append, **profile set** to replace, **profile off** to pause, "
                     "**profile on** to resume or **profile delete** to erase and disable. "
                     "Tell Yuki “don’t call me that” to opt out of the nickname.")
@@ -1249,7 +1254,7 @@ class Squad:
         # The digest is already part of the requesting reader's conversation. Never
         # copy a server-wide news cache into unrelated chats or private messages.
         context = self._opinion_context(key, question, direct)
-        excerpts = name_context
+        excerpts = [] if actions and actions.plan.fresh(question) else name_context
         if excerpts is None:
             excerpts = await self._nearby(source) if source is not None else []
         if direct_reply:

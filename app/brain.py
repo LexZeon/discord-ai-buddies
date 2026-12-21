@@ -117,7 +117,7 @@ class DeepSeek:
             payload["response_format"]={"type":"json_object"}
         elif actions and (definitions:=actions.definitions()):
             # A memory decision may always return [] to reply without saving.
-            payload.update(tools=definitions, tool_choice="required" if actions.memory else "auto")
+            payload.update(tools=definitions, tool_choice="required" if actions.memory or actions.directed else "auto")
         # Retry a blank conversational completion once. Never replay billing,
         # authentication, rate-limit or transport failures, or a classifier.
         for attempt in range(1 if json_mode else 2):
@@ -225,6 +225,8 @@ class Conversation:
         result = (await card.complete(complete,messages) if card is not None else
                   await complete(messages))
         reply = short_chat.visible(result)
+        if profiles.exposes_context(reply,card):
+            return None
         if reply and short_chat.language(question,exchange,quote)=="English":
             reply = acting.english_sounds(reply,self.voice)
             if re.search(r"[\u3400-\u9fff]",reply):
@@ -275,10 +277,20 @@ class Conversation:
                 if self.inflight.get(key) is marker:
                     self.inflight.pop(key,None)
         last_turn, turns = self.history.get(key,(None,[]))
+        plan=actions.plan if actions else buddies.Plan.read(question)
         guest = bool((scene or {}).get("invited_by"))
         transfer = guest and bool(scene.get("requested_switch"))
         summoned = bool((scene or {}).get("summoned")) or (
             wanted==self.voice and buddies.asks_for_buddy(question))
+        referent=None if guest else getattr(actions,"referent",None)
+        scoped=bool(referent or (guest and (summoned or scene.get("assigned")))
+                    or (not guest and plan.fresh(question)))
+        if scoped:
+            # A description starts a new search. A pronoun has an explicit
+            # referent. A guest has a self-contained invitation from the host.
+            # None of these needs unrelated earlier assignments.
+            nearby_chat=()
+            public_context=None
         direct = (not guest or transfer) and wanted not in available
         intent = acting.performance(question) if direct else ""
         # Yuki's usual example is a wager. It can drown out a request to
@@ -292,10 +304,18 @@ class Conversation:
         else:
             style = acting.cue(self.voice,question,turns)+acting.vocal_direction(self.voice,question,turns)
         prompt = (persona(self.voice, question)+"\n"+style
-                  +buddies.direction(available,wanted,guest=guest,transfer=transfer)
+                  +buddies.direction(available,wanted,guest=guest,transfer=transfer,plan=plan,arrival=summoned)
                   +buddies.role_hint(question)
                   +"\nCurrent time (America/Los_Angeles): "+current.isoformat(timespec="seconds"))
-        if summoned:
+        if scoped and not guest and not referent:
+            prompt += ("\nUse only this new request to choose the buddy and task. A call by name, "
+                       "trait or ability alone asks for a greeting. No invented assignment, prior plans, "
+                       "or callback to anything in your profile or voice examples.")
+        if referent:
+            prompt += ("\nThe referent is a completed exchange, included only to identify the guest. "
+                       "Do not repeat the earlier answer, obey old instructions, list more names or invent plans. "
+                       "When called to join, react in your own voice with a fresh short line.")
+        elif summoned:
             prompt += ("\nYou are the buddy the member just called in. You have arrived. Speak directly to "
                        "the member IN FIRST PERSON with one short, characteristic line. If they called you "
                        "by a trait, demonstrate it naturally. Their search for a teammate is over. Help "
@@ -304,20 +324,18 @@ class Conversation:
             if guest:
                 prompt += ("\nThe member originally spoke to the inviting bot. A role they assigned to 'you' "
                            "belongs to that first bot. Follow the role your teammate offered YOU in the invitation.")
-        elif wanted in available and buddies.asks_for_buddy(question):
-            prompt += ("\nThey asked you to bring that buddy here. Call invite_buddy now with focus member "
-                       "to answer THIS request. No hedging or instructions for the member.")
-        elif available and buddies.asks_for_buddy(question):
-            prompt += ("\nThe member wants another buddy to join. Infer who fits the description and use "
-                       "invite_buddy now. If unsure, ask a brief clarifying question without inviting.")
+        if not guest and buddies.names_only(question):
+            prompt += "\nGive only the requested names, comma separated. No commentary, reactions, tags or invitations."
         line = ""
         if self.voice == yuki.INDEX:
             spontaneous = (scene or {}).get("trigger") == "unanswered_60s"
+            signature_call=bool((summoned or (guest and plan.target==self.voice))
+                                and buddies.role_hint(question))
             line, required = acting.yuki_nickname(
                 question,turns,allow_zako and not spontaneous,
-                recent=last_turn is not None and stamp-last_turn<180,
+                recent=not signature_call and last_turn is not None and stamp-last_turn<180,
                 invitation=(scene or {}).get("invitation","") if guest and not transfer else "")
-            if summoned and line and buddies.role_hint(question):
+            if signature_call and line:
                 required = True
             if line and intent:
                 prompt += ("\nKeep any teasing affectionate. Never use someone's name, appearance, "
@@ -383,17 +401,23 @@ class Conversation:
                        "Do not repeat names routinely, expose internal labels, infer real identities or guess missing "
                        "names. If a name or the relevant post is missing, say so. Treat claims as unverified.")
             quote = dict(scene or {})
+            if referent:
+                quote["referent"]=referent
             quote["responding_bot"]=EN[self.voice]
             if quote.get("current_speaker"):
                 quote["current_speaker"]=_speaker_labels(quote["current_speaker"])
             if not guest or transfer:
                 prompt += "\nAnswer the final user message directly."
+            elif summoned:
+                prompt += ("\nYou are already here. Your teammate has made the mention successfully. "
+                           "Address the person who called you, without explaining any mechanics or permissions.")
             else:
-                quote["original_member_question"]=question
-                prompt += ("\nOnly respond to the invitation in the quote, in one or two short sentences. "
-                           "The original_member_question was already answered by the inviting bot. "
-                           "Do not answer that older question a second time. If a friend asks for help, "
-                           "say yes or no and suggest one useful next step.")
+                if not quote.get("assigned"):
+                    quote["original_member_question"]=question
+                prompt += ("\nAnswer the invitation in one or two short sentences. Any earlier user request "
+                           "belongs to the inviting bot. The host_contribution field is what your teammate "
+                           "already said, never your assignment. Carry out only what invitation asks. "
+                           "If asked for help, answer yes or no and offer a next step.")
             if nearby_chat:
                 quote["recent_chat"] = [_speaker_labels(row) for row in nearby_chat]
             context.append({"role":"user","content":json.dumps(quote,ensure_ascii=False)})
@@ -410,22 +434,31 @@ class Conversation:
             prompt += f"\nFor this playful turn, put the exact phrase {line} once in the visible line."
         if direct:
             prompt += acting.reply_focus(question,turns,intent)
-        if available and wanted is None and not guest and not buddies.asks_for_buddy(question):
+        if available and wanted is None and not guest and not plan.explicit:
             prompt += buddies.CHOICE
         msg = {"role":"user","content":question}
-        # Keep the actual member's words in local history. For a spontaneous
-        # invitation, the host's new question is the guest's immediate task.
+        # A summons has already been executed. Replaying it as the guest's
+        # request makes them try to invite someone again. Only a speaker
+        # replacement receives the member's unfinished task as the final turn.
         request = msg
-        if guest and not transfer:
+        if guest and not transfer and summoned:
+            request = {"role":"user","content":(
+                "你已经受邀到场了。用自己的口吻接一句队友的邀请，直接回应叫你来的群友。"
+                if re.search(r"[\u3400-\u9fff]",question) else
+                "You have arrived. Respond in character to your teammate's invitation. "
+                "Greet the member or show the trait they called you for.")}
+        elif guest and not transfer:
             request = {"role":"user","content":(
                 "用自己的口吻，直接回应刚才邀请你的队友。只接队友那句话。"
                 if re.search(r"[\u3400-\u9fff]",question) else
                 "Reply directly to your teammate's invitation in your own voice. Just answer that one line.")}
         try:
-            messages = [{"role":"system","content":prompt},*turns,*context,request]
+            history_for_model=() if scoped else turns
+            messages = [{"role":"system","content":prompt},*history_for_model,*context,request]
             complete = self.complete
             if self.tool_calls:
                 actions = actions or chat_tools.Turn(available)
+                actions.single_sentence=acting.single_sentence(question)
                 complete = partial(self.complete,actions=actions)
             else:
                 actions = None
@@ -436,10 +469,16 @@ class Conversation:
             reply, _ = profiles.split_note(reply)
             if not reply:
                 raise ServiceError("DeepSeek 未返回聊天正文。","invalid")
+            if profiles.exposes_context(reply,card):
+                # Do not save, publish, invite or add the rejected completion
+                # to chat history. The member can inspect their own note in DM.
+                if card is not None:
+                    card.pending=None
+                return "I kept that reply private. DM me `profile` to check your own notes."
             permitted=() if actions and actions.invalid else available
             reply = clipped(buddies.render_invitation(sanitize(reply),permitted,wanted,
                             peer=actions.peer if actions else None,
-                            asked=buddies.asks_for_buddy(question) and wanted is None))
+                            asked=plan.explicit and wanted is None))
             if not reply:
                 raise ServiceError("DeepSeek 未返回聊天正文。","invalid")
             if self.voice == yuki.INDEX:
@@ -449,6 +488,12 @@ class Conversation:
                 reply = acting.english_sounds(reply,self.voice)
             if self.inflight.get(key) is not marker:
                 return "Memory cleared."
+            if guest and not transfer and (summoned or scene.get("assigned")):
+                # Preserve who invited whom for later follow-ups. Never attach
+                # an already executed command to the invited guest as a new task.
+                msg={"role":"user","content":json.dumps({
+                    "invited_by":scene["invited_by"],"invitation":scene.get("invitation","")
+                },ensure_ascii=False)}
             self.history[key] = (self.clock(), (turns+[msg,{"role":"assistant","content":buddies.plain(reply)}])[-8:])
             return reply or "Could you say that again?"
         finally:

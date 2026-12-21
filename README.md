@@ -66,6 +66,7 @@ Use `--lang en` or `--lang zh` for operator messages. Switches in the desktop UI
 - Follow up for three minutes without repeating the name. Say `stop` to end the conversation. A short reaction can get silence, an emoji or a sentence.
 - Try `Rika, pass the mic to the shy owl` in a public text channel. Rika can mention Mimi, who replies once under the invitation. If a buddy just listed several names, `@ them out` picks **one** available guest from that list. Guests cannot start a chain. Another member posting in between does not cancel a guest reply or give the guest control of that member’s conversation.
 - Chat follows the member’s language. Discord system notices are in English. The desktop panel’s local chat preview uses DeepSeek and stays out of Discord.
+- A typed `@who` or `@ who` can describe a teammate. Try `Mimi, @who likes to say bloop?` with no Discord autocomplete. For two parts, try `Rika, give one reason to build a bike lane, then invite Zeno to challenge it.` The invitation tells the guest which part to answer.
 - Memory starts off. DM `profile on` to opt in, `profile` to inspect, `profile add …` or `profile set …` to edit, `profile off` to pause and `profile delete` to erase and disable. `forget` clears recent conversation for that member separately.
 - Owners can use `Koko auto on` in one public channel, `Koko auto off`, `Koko auto status`, `Koko auto all` or `Koko auto reset`. With this enabled, one buddy may tag the author after 60 seconds of silence. `Koko morning on` selects a channel for an English AI digest at 8 AM Pacific while online. `Koko 开启早报` selects Chinese. `Koko morning off` disables it. `Koko brief` requests one now.
 
@@ -92,6 +93,8 @@ Optional channels and daily publishing start disabled. Assign the roles channel 
 Tell members before granting the bots access. DeepSeek may receive a triggering message, recent turns, safe display names, timestamps, reply relationships and up to eight nearby messages within five minutes in the same public text channel. This includes other people's posts. Attachments and the configured roles channel are excluded from nearby context. `no reply` skips plain-name and automatic checks and excludes the message from nearby context. Never post secrets.
 
 Each opted-in member has one shared profile of up to 1,000 UTF-8 bytes. Only the triggering member’s note is provided to the model. Their public chats can update it automatically. DMs can use the note, and automatic extraction from DMs is disabled. Yuki’s nickname opt-out is separate.
+
+Small things count, including a new snack, a game or a first attempt at pottery. A clear preference can be kept directly. The model can also select everyday details from the member’s current message. The app checks the original wording and saves only after posting the reply. Older entries can roll off when the note fills up. Add `don’t save this` to a message to skip its automatic profile update. This does not prevent the chat itself from being processed.
 
 Windows protects saved tokens and profile contents with DPAPI. On macOS and Linux the local encryption key lives beside the data in an owner-only directory. Protect that directory and its backups. It also contains IDs, role mappings, nickname opt-outs, channel choices and status. Conversation history is in process memory. Discord and DeepSeek have their own data policies.
 
