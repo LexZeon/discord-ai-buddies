@@ -28,6 +28,7 @@ import short_chat
 import welcome
 import followup
 import unanswered
+import visibility
 import yuki
 import quiet_channels
 import role_panel
@@ -115,6 +116,9 @@ class PublicTurn:
     answer: str
 
 
+BUSY = "Lots of chats at once right now. Try me again in a minute."
+
+
 class Squad:
     """Call run and stop from the same loop. notify receives a zero-based bot index."""
 
@@ -148,7 +152,11 @@ class Squad:
         self._greeter = greetings.Greeter(_can_reply)
         self._yuki = yuki.Preferences()
         self._profiles = profiles.Store()
+        self._sight = visibility.Sight(self._withdraw)
         self._auto = unanswered.Unanswered(self._auto_reply)
+        self._answered = deque(maxlen=300)  # Discord may deliver one event to an account twice.
+        self._bursts = {}  # Private messages that wait for the reply before them.
+        self._busy_until = 0
         self._channels = quiet_channels.Channels()
 
     async def run(self, values):
@@ -193,6 +201,7 @@ class Squad:
             await asyncio.sleep(60)
             self.follow.purge()
             self._greeter.purge()
+            self._sight.purge()
             self._welcome_last = {k:v for k,v in self._welcome_last.items() if v>time.monotonic()}
             self._speaker = {k:v for k,v in self._speaker.items() if v[2]>time.monotonic()-180}
             self._redirects = {cid:mid for cid,mid in self._redirects.items() if cid in self._speaker}
@@ -206,6 +215,10 @@ class Squad:
 
     async def stop(self):
         self._closing = True
+        try:
+            self._sight.save()
+        except OSError:
+            pass  # Only costs the characters some nearby context after a restart.
         self._greeter.clients.clear()
         for turn in self._name_turns.values():
             turn.cancelled = True
@@ -224,6 +237,7 @@ class Squad:
         attempts = 0
         while modes and not self._closing:
             names, members = modes[0]
+            began, longest = time.monotonic(), 60
             try:
                 await self._serve(i, token, names, members)
                 return
@@ -244,11 +258,14 @@ class Squad:
             except (aiohttp.ClientSSLError, aiohttp.InvalidURL):
                 self.notify(i, "连接验证失败，请检查网络设置")
                 return
+            except discord.ConnectionClosed:
+                # Discord.py reconnects by itself after every other close code.
+                self.notify(i, "Discord 拒绝连接，请核对机器人令牌和权限")
+                return
             except (aiohttp.ClientConnectionError, asyncio.TimeoutError, OSError):
                 pass
             except Exception:
-                self.notify(i, "连接失败，请检查网络和 Discord 服务")
-                return
+                longest = 300  # Keep trying, but stay far below Discord's daily limit for logins.
             finally:
                 self._dedicated.discard(i)
                 self._listeners.pop(i, None)
@@ -257,7 +274,9 @@ class Squad:
                 return
             # discord.py resumes a running gateway. This path covers transient
             # failures before login and a client which has already shut down.
-            delay = min(3 * 2 ** min(attempts, 5), 60) + i * 0.4
+            if time.monotonic() - began > 600:
+                attempts = 0
+            delay = min(3 * 2 ** min(attempts, 7), longest) + i * 0.4
             attempts += 1
             self.notify(i, f"网络中断 · {delay:.0f} 秒后重试")
             await asyncio.sleep(delay)
@@ -273,8 +292,9 @@ class Squad:
         client = discord.Client(intents=intents, max_messages=None,
                                 member_cache_flags=discord.MemberCacheFlags.none(), chunk_guilds_at_startup=False,
                                 allowed_mentions=discord.AllowedMentions.none())
+        client.add_view(visibility.Ask(self._choose_sight))
         if i==0:
-            self._welcome = welcome.Onboarding(client, profile_store=self._profiles)
+            self._welcome = welcome.Onboarding(client, profile_store=self._profiles, sight=self._sight)
             self._panel = role_panel.Entry(self._welcome)
             self._boards = reaction_roles.Boards(self._welcome)
             self._morning = morning.Schedule(client, self._brief)
@@ -339,6 +359,8 @@ class Squad:
                     self.notify(i, "在线 · 正在准备表情选牌")
                     if not await self._boards.ensure():
                         mode += " · 检查添加反应权限"
+                if not self._sight.ready(guild) and not await self._sight.prepare(guild):
+                    mode += " · 检查可见身份组"
             ready_status = f"在线 · {mode}" + ("" if self._has_key else " · 缺少密钥")
             self.notify(i, ready_status)
 
@@ -398,18 +420,19 @@ class Squad:
         @client.event
         async def on_raw_message_delete(event):
             if event.guild_id == settings.GUILD_ID:
-                self._cancel_message(event.channel_id, event.message_id)
+                self._removed(event.channel_id, event.message_id)
 
         @client.event
         async def on_raw_bulk_message_delete(event):
             if event.guild_id == settings.GUILD_ID:
                 for mid in event.message_ids:
-                    self._cancel_message(event.channel_id, mid)
+                    self._removed(event.channel_id, mid)
 
         @client.event
         async def on_raw_message_edit(event):
-            if event.guild_id == settings.GUILD_ID and "content" in event.data:
-                self._cancel_message(event.channel_id, event.message_id)
+            # Discord also sends this when it adds a link preview. Only a real edit has a time.
+            if event.guild_id == settings.GUILD_ID and event.data.get("edited_timestamp"):
+                self._removed(event.channel_id, event.message_id)
 
         @client.event
         async def on_message(message):
@@ -433,6 +456,15 @@ class Squad:
                         return
                     if member.id != message.author.id or member.bot:
                         return
+                    if (not self._sight.member(member, message.id)
+                            and not self._private_control(i, client.user.id, message)):
+                        await self._offer_sight(message, member)
+                        return
+                elif not self._admits(message):
+                    # One account asks, or six copies of this event would.
+                    if i == 0 and self._calls_us(message):
+                        await self._offer_sight(message, message.author)
+                    return
                 await self._handle(i, client.user.id, names, message)
             except discord.Forbidden:
                 self.notify(i, "请检查发言和历史权限")
@@ -451,6 +483,66 @@ class Squad:
                 if schedule:
                     schedule.cancel()
                     await asyncio.gather(schedule, return_exceptions=True)
+
+    def _admits(self, message):
+        """The single gate for server messages. An invisible member's post goes no further."""
+        author = message.author
+        if (author.bot or message.webhook_id is not None
+                or getattr(message, "type", None) == discord.MessageType.new_member):
+            return True  # No member text. The later steps handle or drop these.
+        return message.guild.id == settings.GUILD_ID and self._sight.admit(message)
+
+    @staticmethod
+    def _calls_us(message):
+        """A local text match, only used to decide whether to show the one-time question."""
+        return (message.guild.id == settings.GUILD_ID and not followup.opted_out(message.content)
+                and bool(cast.mentioned(message.content) or _replied_buddy(message) is not None
+                         or any(u.id in settings.APP_IDS for u in message.mentions)))
+
+    def _private_control(self, i, bot_id, message):
+        """By DM an invisible member can still open the role picker and view, pause or erase their note."""
+        target = cast.addressed(message.content, bot_id, {u.id for u in message.mentions}, i, self._dedicated)
+        voice, question = target or (i, message.content)
+        control = profiles.command(question)
+        if control:
+            return control[0] in ("view", "off", "delete")
+        return i == voice == 0 and (question.casefold().strip(" \t\r\n。！？!?.,，")
+                                    in ("roles", "身份", "问卷", "setup roles"))
+
+    async def _offer_sight(self, message, member):
+        guild = self._welcome.client.get_guild(settings.GUILD_ID) if self._welcome else None
+        if guild and self._sight.ready(guild):
+            await self._sight.offer(message, member, self._choose_sight,
+                                    public_reply=message.guild is not None and _can_reply(message.channel))
+
+    async def _choose_sight(self, user, visible, stamp):
+        guild = self._welcome.client.get_guild(settings.GUILD_ID) if self._welcome else None
+        if self._closing or not guild:
+            return False, "Koko isn’t connected right now. Please try again in a minute."
+        return await self._sight.choose(guild, user, visible, stamp)
+
+    def _withdraw(self, user, mid):
+        """Drop everything live about one member. Their saved note and preferences stay as they are."""
+        self.follow.forget(user)
+        self._topics = {k:v for k,v in self._topics.items() if v and v[-1].user!=user}
+        self._forget_after[user] = (mid, time.monotonic()+nearby.SECONDS)
+        # Forget even during a cooldown, including in-flight conversations.
+        for conversation in getattr(self, "_voices", ()):
+            conversation.forget(user)
+
+    def _removed(self, channel, mid):
+        """Someone edited or deleted a post. Unless a visible member wrote it, nobody else's chat may change."""
+        if self._sight.admitted(mid):
+            self._cancel_message(channel, mid)
+            return
+        for (cid,_),turn in self._name_turns.items():
+            if cid==channel and turn.invitation_id==mid:
+                turn.cancelled = True
+        # The post itself may still be on its way. Leave a mark so that nobody answers it.
+        key = (channel,mid)
+        if key not in self._name_turns:
+            self._name_turns[key] = name_call.Turn(0,None,claimed=True)
+            asyncio.get_running_loop().call_later(65,self._name_turns.pop,key,None)
 
     def _cancel_message(self, channel, mid):
         self._auto.cancel(channel, mid)
@@ -507,6 +599,29 @@ class Squad:
                     and self.follow.active(cid,user,t.voice)==t.voice):
                 return t.answer
         return ""
+
+    def _cooldown(self, user):
+        now = time.monotonic()
+        return max((brain.COOLDOWN-(now-t) for t,u in self._recent if u==user), default=0)
+
+    async def _gather(self, key, voice, question):
+        """Answer the private messages that came in during a reply together, not with silence.
+
+        Only the first of them returns the text. The others return None.
+        """
+        waiting = self._bursts.get(key)
+        if waiting is not None:
+            waiting.append(question)
+            return None
+        lines = self._bursts[key] = [question]
+        end = time.monotonic()+60
+        try:
+            while (not self._closing and time.monotonic()<end
+                   and (key in self._voices[voice].inflight or self._cooldown(key[1])>0)):
+                await asyncio.sleep(0.1)
+        finally:
+            del self._bursts[key]
+        return "\n".join(lines)
 
     def _allowed(self, user):
         # Shared across all voices, including help and cached digests.
@@ -695,7 +810,7 @@ class Squad:
                 target=(i,words.strip())
                 continuing=previous is not None
                 name_turn=self._track_name(message,previous,claimed=True)
-                remaining=max((brain.COOLDOWN-(time.monotonic()-t) for t,u in self._recent if u==user),default=0)
+                remaining=self._cooldown(user)
                 if remaining>0:
                     await asyncio.sleep(remaining+0.02)
                     if not self._invite_valid(message,name_turn):
@@ -746,7 +861,7 @@ class Squad:
                     self._checks.popleft()
                 if len(self._checks)>=20:
                     return
-                remaining = max((brain.COOLDOWN - (tick-t) for t,u in self._recent if u==user), default=0)
+                remaining = self._cooldown(user)
                 if remaining>0:
                     # A quick greeting may finish before the speaker's cooldown does.
                     # Keep the last follow-up, but recheck the conversation after waiting.
@@ -801,28 +916,34 @@ class Squad:
             self._topics.pop(cid, None)
             self.follow.end(cid,user)
             return
-        if name_turn is not None:
-            # A fast reply to a short answer can arrive inside the same
-            # member's cooldown. Wait out that small gap instead of dropping it.
-            remaining=max((brain.COOLDOWN-(time.monotonic()-t) for t,u in self._recent if u==user),default=0)
-            if remaining>0:
-                await asyncio.sleep(remaining+0.02)
-                if (self._closing or not _can_reply(message.channel)
-                        or self._interrupted.get(cid,(0,))[0]>=mid
-                        or self._forget_after.get(user,(-1,))[0]>=mid
-                        or not self._name_valid(message,name_turn)):
-                    return
-        if command in ("清空", "forget"):
-            self.follow.forget(user)
-            self._topics = {k:v for k,v in self._topics.items() if v and v[-1].user!=user}
-            self._forget_after[user] = (getattr(message, "id", 0), time.monotonic()+nearby.SECONDS)
-            # Forget even during a cooldown, including in-flight conversations.
-            for conversation in self._voices:
-                conversation.forget(user)
+        answer = None
+        forgets = command in ("清空", "forget")
+        def reset():
+            return not forgets and self._forget_after.get(user,(-1,))[0] >= getattr(message,"id",0)
+        if forgets:
+            self._withdraw(user, getattr(message, "id", 0))
             answer = "Memory cleared for all six bots. Your profile and nickname preferences are unchanged."
-        else:
-            answer = None
+        if event := getattr(message, "id", None):
+            if (i,event) in self._answered:
+                return
+            self._answered.append((i,event))
+        if dm and not (no_chat or command in morning.COMMANDS or command in quiet_channels.COMMANDS):
+            question = await self._gather((("dm",i,cid),user),voice,question)
+            if question is None or self._closing or reset() or self._sight.gone(user):
+                return
+        # A second message can arrive inside the same member's cooldown.
+        # Wait out that small gap instead of dropping it.
+        remaining = self._cooldown(user)
+        if remaining>0:
+            await asyncio.sleep(remaining+0.02)
+            if (self._closing or reset()
+                    or (not dm and (not _can_reply(message.channel) or self._interrupted.get(cid,(0,))[0]>=mid>0))
+                    or (name_turn is not None and not forgets and not self._name_valid(message,name_turn))):
+                return
         if not self._allowed(user):
+            if len(self._recent)>=30 and time.monotonic()>=self._busy_until:
+                self._busy_until = time.monotonic()+60
+                await message.reply(BUSY, mention_author=False, allowed_mentions=discord.AllowedMentions.none())
             return
         if i == voice == 0 and not continuing and command in morning.COMMANDS:
             no_chat = True
@@ -881,10 +1002,11 @@ class Squad:
                 no_chat=True
                 answer = brain.chat_error(exc)
                 self.notify(i, answer)
+        if reset():
+            return  # The member cleared the chat meanwhile. That command has its own answer.
         is_brief = command in ("brief", "早报") and digest.has_sources(answer)
         if is_brief and self._has_key:
-            if (not dm and not self._current(cid, mid, user)) or (
-                    self._forget_after.get(user, (-1,))[0] >= getattr(message, "id", 0)):
+            if not dm and not self._current(cid, mid, user):
                 return
             self._voices[voice].remember_brief(memory_key, question, answer)
             no_chat = False
@@ -909,7 +1031,8 @@ class Squad:
         arm = (not dm and names and not no_chat and self._has_key and changed and
                self._current(cid,mid,user))
         if (self._closing or not card.current() or (not dm and not _can_reply(message.channel))
-                or (name_turn is not None and not self._name_valid(message,name_turn))
+                or (self._sight.gone(user) and not no_chat)
+                or (name_turn is not None and not forgets and not self._name_valid(message,name_turn))
                 or (reaction is not None and not _can_react_here(message))):
             discard_unsent()
             return
@@ -1052,7 +1175,7 @@ class Squad:
                 scene["summoned"]=True
             elif assigned:
                 scene["assigned"]=True
-            # The inviter is part of the eight-message context budget.
+            # The inviter is part of the nearby context budget.
             excerpts=([] if assigned or job==buddies.Job.ARRIVE else
                       nearby.with_invitation(await self._nearby(message),scene["invitation"]))
             if not current():
@@ -1121,7 +1244,7 @@ class Squad:
             latest = await anext(channel.history(limit=1), None)
             if (latest and latest.id == message.id and latest.author.id == user
                     and latest.content == message.content and not latest.author.bot
-                    and not self._closing and self._auto.current(message)
+                    and await self._sight.now(channel.guild, user) and not self._closing and self._auto.current(message)
                     and _can_reply(channel) and self._channels.enabled(channel)):
                 return latest
 
@@ -1139,8 +1262,13 @@ class Squad:
                     or not _can_reply(channel) or not self._channels.enabled(channel)):
                 return
             if reply is None:
+                scene = nearby.scene(message, "unanswered_60s")
+                if scene and (lines := nearby.thought(excerpts, scene["sent_at"])):
+                    scene["same_thought_lines"] = lines
+                    if not followup.quiet_ack(message.content):
+                        reaction = None  # A trailing "hmm" must not hide the idea before it.
                 reply = await voice.chat(key, message.content, nearby_chat=excerpts,
-                                         scene=nearby.scene(message, "unanswered_60s"), allow_zako=False,
+                                         scene=scene, allow_zako=False,
                                          card=card, reaction=reaction)
             generated = voice.history.get(key)
             if not reply or generated is before or generated is None:
@@ -1185,6 +1313,8 @@ class Squad:
             if not isinstance(channel, discord.TextChannel) or channel.guild.id != guild.id:
                 return "Check the configured badge channel and Koko’s access."
             result=await self._welcome.prepare(guild)
+            if not await self._sight.prepare(guild, repair=True):
+                result+=" The two visibility roles still need attention."
             if self._panel and self._welcome.ready(guild):
                 if await self._panel.ensure() and self._boards:
                     await self._boards.ensure()
@@ -1204,9 +1334,9 @@ class Squad:
         return "I couldn't send your private survey. You can skip it and chat normally."
 
     async def _nearby(self, message):
-        # Treat a memory reset as a boundary for quotes, even when sent by DM.
-        cutoff = max((entry[0] for entry in self._forget_after.values()), default=0)
-        return await nearby.fetch(message,after_id=cutoff)
+        # A reset also ends quotes from that member's older posts, even when sent by DM.
+        forgotten = {user:entry[0] for user,entry in self._forget_after.items()}
+        return await nearby.fetch(message,forgotten=forgotten,sight=self._sight)
 
     def _name_reply(self, voice, key, question, author):
         kind = identity.intent(question)
@@ -1259,15 +1389,17 @@ class Squad:
                     "Your next follow-up goes to the last bot that answered. "
                     "DeepSeek handles chat and may check your follow-ups here for 3 minutes after each reply. "
                     "For a short reaction in public chat, DeepSeek may choose silence, one emoji or a short line. "
-                    "Say “stop” to end. A public reply may use up to 8 nearby messages in the same "
-                    "public text channel from the past 5 minutes, including display names, channel, times, "
+                    "Say “stop” to end. A public reply may use up to 20 nearby messages in the same "
+                    "public text channel from the past 30 minutes, including display names, channel, times, "
                     "reply links and relevant public join notices. Add “no reply” to skip the automatic ping and nearby quotes.\n"
                     "Personal profiles are off by default. Opt in on Koko’s welcome form or DM **profile on**. "
                     "Only your own chats use your 1,000-byte profile. Public chats can save your preferences, "
                     "small wins and everyday activities. Say “don’t save this” to skip a memory. "
                     "DM me **profile** to view, **profile add** to append, **profile set** to replace, **profile off** to pause, "
                     "**profile on** to resume or **profile delete** to erase and disable. "
-                    "Tell Yuki “don’t call me that” to opt out of the nickname.")
+                    "Tell Yuki “don’t call me that” to opt out of the nickname."
+                    + (" To become invisible to all six bots, use **Edit my roles** in #roles."
+                       if visibility.enabled() else ""))
         day = brain.now().date().isoformat()
         lang = "zh" if re.search(r"[\u3400-\u9fff]", question) else "en"
         if command in ("早报", "brief"):

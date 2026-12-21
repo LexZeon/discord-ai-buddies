@@ -22,7 +22,7 @@ MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
 API = "https://api.deepseek.com"
 COOLDOWN = 1.5
 from cast import EN, persona, check_joke, six_cheer
-SECRET = re.compile(r"(?i)(?:sk-[a-z0-9_-]{15,}|(?:mfa\.[\w-]{25,}|[\w-]{22,32}\.[\w-]{5,8}\.[\w-]{23,}))")
+SECRET = re.compile(r"(?i)(?:(?<![a-z0-9])sk-[a-z0-9_-]{15,}|(?:mfa\.[\w-]{25,}|[\w-]{22,32}\.[\w-]{5,8}\.[\w-]{23,}))")
 
 class ServiceError(Exception):
     """A short, display-safe message. Never include API response bodies."""
@@ -403,8 +403,16 @@ class Conversation:
                        "recent_chat runs oldest to newest. 'asker' labels the human asking, "
                        "member1 etc. distinguish other people even if names match. Bot speakers use their own names. "
                        "kind distinguishes humans, bots and system events. An event is never a message from a person. "
+                       "A line of kind invisible marks one or more posts you cannot see, because their author "
+                       "is invisible to you. Nobody told you who or what. Never fill that gap with a guess, "
+                       "and ignore it unless the final message refers to it. "
                        "For a welcome request, use the name in the relevant member_joined event. If the target is "
                        "ambiguous, ask whom they mean. Never infer gender from a name. sent_at is Pacific time. "
+                       "age says how long before the final message a line was posted. Follow the newest exchange. "
+                       "An older line is often a finished topic, so return to it only if the final message does. "
+                       "same_thought_lines counts the lines at the end of recent_chat that the asker wrote just "
+                       "before the final message. Read them and the final message as one post, and answer the "
+                       "whole idea, even if the final message is only a short sound. "
                        "reply_to and reply_to_line refer to the speaker and 1-based line being answered. "
                        "current_reply_target marks the post the final message replies to. "
                        "If trigger is reply, the member used Discord Reply on your post. Address their "

@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as NS
+from datetime import timedelta
+import nearby
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -14,6 +16,7 @@ import brain
 import name_call
 import service
 import settings
+import test_visibility
 import unanswered
 
 
@@ -30,6 +33,7 @@ class AutoFlow(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(settings, "HOME", Path(home)))
         self.latest = None
         self.squad = service.Squad(Mock())
+        self.squad._sight = test_visibility.Everyone()
         self.squad._auto = unanswered.Unanswered(self.squad._auto_reply, delay=0.01)
         self.addAsyncCleanup(self.squad._auto.close)
         self.squad._has_key = True
@@ -170,6 +174,48 @@ class AutoFlow(unittest.IsolatedAsyncioTestCase):
         await self.finish_timers()
         self.model.assert_not_awaited()
         self.assertFalse(self.sent())
+
+    def lines(self, *texts, pause=20, **kw):
+        now = discord.utils.utcnow()
+        return [{"speaker": "you", "kind": "member", "text": text, "age": "1 min ago",
+                 "sent_at": nearby._timestamp(now-timedelta(seconds=pause*(len(texts)-i))), **kw}
+                for i, text in enumerate(texts)]
+
+    async def test_an_idea_over_several_posts_is_answered_even_when_it_ends_in_hmm(self):
+        self.model.return_value = "Mode two sounds like the fun one."
+        rows = self.lines("1 mode: start to finish", "2 mode: black cube vs colored cube", "IDK yet")
+        with patch.object(self.squad, "_nearby", AsyncMock(return_value=rows)):
+            await self.deliver(text="Hmm")
+            await self.finish_timers()
+        self.model.assert_awaited_once()
+        prompt = self.model.await_args.args[0]
+        quote = json.loads(next(m["content"] for m in prompt if "recent_chat" in m["content"] and m["role"] == "user"))
+        self.assertEqual(quote["same_thought_lines"], 3)
+        self.assertIn("answer the whole idea", prompt[0]["content"])
+        self.assertEqual([c.args[0] for c in self.sent()], ["<@22> Mode two sounds like the fun one."])
+
+    async def test_a_short_sound_alone_or_a_closing_word_may_still_get_silence(self):
+        self.model.return_value = '{"mode":"skip","text":""}'
+        cases = (("Hmm", self.lines("lol", "nice")), ("Hmm", []),
+                 ("got it", self.lines("so the meeting moved to Friday")),
+                 ("Hmm", self.lines("How about noon?", reply_to="member1", reply_to_line=1)),
+                 ("Hmm", self.lines("That was an hour ago", pause=nearby.PAUSE+30)))
+        for n, (text, rows) in enumerate(cases):
+            with self.subTest(n), patch.object(self.squad, "_nearby", AsyncMock(return_value=rows)):
+                await self.deliver(mid=200+n, uid=60+n, text=text)
+                await self.finish_timers()
+                self.assertEqual(self.model.await_count, n+1)
+        self.assertEqual(self.sent(), [])
+
+    def test_a_thought_ends_where_someone_else_spoke(self):
+        now = nearby._timestamp(discord.utils.utcnow())
+        for between in ({"speaker": "member1", "kind": "member", "text": "same", "sent_at": now},
+                        {"speaker": "Rika", "kind": "bot", "text": "Hey", "sent_at": now},
+                        {"speaker": "invisible member", "kind": "invisible"}):
+            with self.subTest(between["kind"]):
+                rows = [*self.lines("a long idea about games"), between, *self.lines("and a second part")]
+                self.assertEqual(nearby.thought(rows, now), 1)
+                self.assertEqual(nearby.thought(rows[:2], now), 0)
 
     async def test_auto_answer_knows_sender_and_original_question_time(self):
         copies = await self.deliver()

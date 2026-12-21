@@ -7,17 +7,17 @@
 | Location | Contents |
 | --- | --- |
 | Public Git repository | Source, documentation, dependency hashes, fictional tests and six licensed avatars. The images retain their generation provenance. |
-| Operator’s private data directory | Protected credentials, profile records and local settings. Operational files can include numeric IDs, role mappings, channel choices, nickname opt-outs, an invitation URL, digest scheduling and process status. |
+| Operator’s private data directory | Protected credentials, profile records and local settings. Operational files can include numeric IDs, role mappings, channel choices, nickname opt-outs, the IDs of members already asked about visibility and of recent visible posts, an invitation URL, digest scheduling and process status. |
 | Process memory | Recent conversation history, routing state, temporary API credentials and caches. Idle conversation history expires after 30 minutes. The automatic follow-up window is three minutes. |
 | Discord | Server messages, DMs, membership checks, role changes and bot account operations. |
 | DeepSeek | Triggering messages, model routing checks, recent turns, public context and the triggering member’s enabled profile. News summaries can include public feed excerpts. |
 | Public RSS providers | Feed requests for news features. These requests do not include a Discord chat prompt or model key. |
 
-The service allows one configured Discord guild per deployment. A DM requires a fresh guild membership check. The configured roles channel, DMs and private-channel history are excluded from nearby public context. Public context can include up to eight posts from the same public text channel over five minutes, including other people, display names and timestamps. A public post may reach the model if a bot name is mentioned, even when the final decision is silence.
+The service allows one configured Discord guild per deployment. A DM requires a fresh guild membership check. The configured roles channel, DMs and private-channel history are excluded from nearby public context. Public context can include up to 20 posts from the same public text channel over 30 minutes, including other people, display names and timestamps. With a roles channel, posts by members who did not opt in to visibility are dropped on arrival and never reach the model. An empty marker shows that something was left out. A failed role lookup counts as invisible. A public post may reach the model if a bot name is mentioned, even when the final decision is silence.
 
 A user’s profile defaults to off. Only the triggering person’s enabled profile enters model context. Automatic updates use their own public bot interactions. `profile off` pauses use, `profile delete` removes the note and disables it, and `forget` clears recent conversation state separately. Yuki’s personal nickname preference is maintained independently of the shared profile.
 
-使用前请将[成员说明](docs/SERVER.md)告知群友。公开消息里的名字、短句和追问都可能进入语义判断，即使最终没有公开回复。只在需要的频道授权，避免把机器人加入机密讨论区。任何模型都可能误判，不要把秘密、内部文档或敏感身份信息贴进聊天。
+使用前请将[成员说明](docs/SERVER.md)告知群友。公开消息里的名字、短句和追问都可能进入语义判断，即使最终没有公开回复。配置身份组频道后，没有选择可见的成员，消息一到就丢弃，不会发给模型。只在需要的频道授权，避免把机器人加入机密讨论区。任何模型都可能误判，不要把秘密、内部文档或敏感身份信息贴进聊天。
 
 ## Protect local state · 本机存储
 

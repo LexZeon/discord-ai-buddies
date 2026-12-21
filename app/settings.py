@@ -37,21 +37,25 @@ def private_dir(directory):
         raise ConfigError("Use an owner-only BUDDIES_HOME directory (mode 0700).")
 
 
+def replace(path, data):
+    """Write the whole new file to disk before it takes the old one's place, so a power cut can't leave half."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            temp = Path(f.name)
+            f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 def atomic_write(path, data):
     private_dir(path.parent)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        try:
-            tmp.write(data)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        except BaseException:
-            tmp.close()
-            Path(tmp.name).unlink(missing_ok=True)
-            raise
-    try:
-        os.replace(tmp.name, path)
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)
+    replace(path, data)
 
 
 def _portable_protect(data, decrypt):

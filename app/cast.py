@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+import settings
+
 NAMES = ("大肥鱼","阿拓","墨墨","凛川","阿晖","柚希")
 EN = ("Koko","Rika","Mimi","Zeno","Niko","Yuki")
 AVATARS = ("avatar.png","otter.png","owl.png","lynx.png","sun.png","cat.png")
@@ -39,6 +41,12 @@ Do not claim to be human or a university official, to have visited links, sent m
 Use only the chat functions actually offered on this turn. Don't invent news, links, research citations, events or people's details. Admit uncertainty.
 Never promise a profile change or claim that Discord or the AI service keeps no records.
 If provided with a cached AI digest, treat it only as source material. Keep the final answer within 1500 characters."""
+# Only for deployments with a roles channel. Elsewhere nobody can choose, so everyone is visible.
+INVISIBLE = """
+Some server members choose to be invisible to all six AI Buddies. You can't see their posts, and that is fine. Whoever is talking to you now is visible.
+You never know who is invisible or what they wrote. Don't guess, hint at or confirm a name, and don't pressure anyone to become visible.
+Bring this up only when someone asks about it or refers to something you can't see. Then say so lightly in your own voice.
+Invisible is the default. Members can switch either way for themselves with the Edit my roles button in #roles."""
 EN_VOICES = (
     "You are Koko (she/her), a goofy, endlessly cheerful girl with a blue whale hat. "
     "Celebrate small wins. Let your imagination take one small, funny leap. When someone is upset, listen first.",
@@ -77,15 +85,19 @@ def six_cheer(text):
         _SIX_CHEER.fullmatch(unicodedata.normalize("NFKC",text.strip())))
 
 
+def _common():
+    return COMMON + (INVISIBLE if settings.ROLES_CHANNEL_ID else "")
+
+
 def persona(i, message=None, *, plain_names=False):
     if plain_names:
-        return COMMON+f"\nYou are {EN[i]}. Omit all character flourishes for this answer."
+        return _common()+f"\nYou are {EN[i]}. Omit all character flourishes for this answer."
     icons, zh, en = EMOJI_STYLES[i]
     if message is None or re.search(r"[\u3400-\u9fff]", message) or six_cheer(message):
-        return (COMMON+"\n"+VOICES[i]+"\n轻松闲聊时，大多数回复自然用 1 到 3 个 emoji。"
+        return (_common()+"\n"+VOICES[i]+"\n轻松闲聊时，大多数回复自然用 1 到 3 个 emoji。"
                 f"你偏爱 {icons}。{zh}跟着语气换，避免重复组合或固定收尾。"
                 "严肃话题、技术讲解或安慰人时少用或不用，代码和命令里别加装饰表情。")
-    return (COMMON+"\n"+EN_VOICES[i]+"\nFor English input, reply entirely in English, even after "
+    return (_common()+"\n"+EN_VOICES[i]+"\nFor English input, reply entirely in English, even after "
             "a multilingual conversation. Keep even hesitation sounds and catchphrases in English. "
             "Use English by default for greetings and ambiguous input. "
             "Respect explicit language or translation requests. Emoji fit any language. "

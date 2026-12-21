@@ -17,6 +17,7 @@ import profiles
 import service
 import settings
 import test_auto_flow
+import test_visibility
 
 
 class Identity(unittest.IsolatedAsyncioTestCase):
@@ -29,6 +30,7 @@ class Identity(unittest.IsolatedAsyncioTestCase):
         self.event_time = discord.utils.utcnow()
         self.enterContext(patch.object(profiles, "time", NS(time=lambda: self.event_time.timestamp())))
         self.squad = service.Squad(Mock())
+        self.squad._sight = test_visibility.Everyone()
         self.addAsyncCleanup(self.squad._auto.close)
         self.squad._dedicated = set(range(6))
         self.squad._has_key = True

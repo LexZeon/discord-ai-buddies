@@ -18,7 +18,7 @@ FINAL = {"online", "limited", "invite", "failed"}
 FAILURES = {
     "重复的机器人令牌，已跳过", "登录失败，请核对机器人令牌", "Discord 拒绝连接，请检查机器人权限",
     "Discord 拒绝连接，请检查账号和权限", "连接验证失败，请检查网络设置", "连接失败，请检查网络和 Discord 服务",
-    "令牌与角色不符，请核对",
+    "令牌与角色不符，请核对", "Discord 拒绝连接，请核对机器人令牌和权限",
 }
 
 
@@ -120,7 +120,8 @@ class Runtime:
             status = {"state": "limited" if "@ 和私信" in text else "online"}
             if "手动问卷" in text:
                 status["members"] = "manual"
-            if "待配置身份牌" in text or "检查 #" in text or "检查添加反应权限" in text:
+            if "待配置身份牌" in text or "检查 #" in text or "检查添加反应权限" in text \
+                    or "检查可见身份组" in text:
                 status["badges"] = "pending"
         elif text in FAILURES:
             status = {"state": "failed", "reason": "token" if "令牌" in text else "connection"}

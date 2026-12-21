@@ -1,8 +1,6 @@
 """Yuki's bilingual nickname and an opt-out scoped to the speaker, not the room."""
 import json
-import os
 import re
-import tempfile
 import unicodedata
 
 import cast
@@ -145,11 +143,7 @@ class Preferences:
             self.disabled.add(uid)
         # Update in memory even if storage is temporarily unavailable.
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile("w", dir=self.path.parent, delete=False) as f:
-                tmp = f.name
-                json.dump(sorted(self.disabled), f)
-            os.replace(tmp, self.path)
+            settings.replace(self.path, json.dumps(sorted(self.disabled)))
         except OSError:
             return False
         return True

@@ -6,12 +6,14 @@ import discord
 import settings
 import service
 import test_service
+import visibility
 
 
 class Membership(unittest.IsolatedAsyncioTestCase):
     async def dispatch(self, status, text="hello", foreign=False):
         squad = service.Squad(Mock())
-        fetch = AsyncMock(return_value=NS(id=101,bot=False))
+        squad._sight._ids = {visibility.VISIBLE: 901, visibility.HIDDEN: 902}
+        fetch = AsyncMock(return_value=NS(id=101,bot=False,roles=[NS(id=901)]))
         guild = NS(id=settings.GUILD_ID,fetch_member=fetch)
         if status == "removed":
             fetch.side_effect = discord.NotFound(NS(status=404,reason="gone"), "gone")

@@ -2,7 +2,7 @@
 import json
 import unittest
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 
@@ -47,7 +47,8 @@ class Language(unittest.TestCase):
             self.assertIsNone(buddies.choose(text,(1,5)),text)
         self.assertTrue(buddies.declines("Don't invite anyone"))
 
-    def test_invitation_keeps_eight_line_budget_and_reindexes_links(self):
+    def test_invitation_keeps_the_line_budget_and_reindexes_links(self):
+        self.enterContext(patch.object(nearby,"LIMIT",8))
         rows=[dict(speaker="someone",text="x"*130) for i in range(8)]
         rows[4].update(reply_to_line=1,reply_to="A")
         rows[7].update(reply_to_line=5,reply_to="B")
@@ -56,7 +57,7 @@ class Language(unittest.TestCase):
         self.assertNotIn("reply_to_line",kept[3])
         self.assertEqual(kept[-1]["reply_to_line"],4)
         self.assertEqual(rows[-1]["reply_to_line"],5)
-        self.assertLessEqual(180+sum(len(r["text"]) for r in kept),1100)
+        self.assertLessEqual(180+sum(len(r["text"]) for r in kept),nearby.MAX_TOTAL)
 
 
 class PeerEvents(unittest.IsolatedAsyncioTestCase):

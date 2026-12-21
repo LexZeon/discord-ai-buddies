@@ -26,7 +26,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.notify = Mock()
         self.squad = service.Squad(self.notify)
-        self.squad._voices = [NS(chat=AsyncMock(return_value="ok"), forget=Mock())
+        self.squad._voices = [NS(chat=AsyncMock(return_value="ok"), forget=Mock(), inflight={})
                               for _ in cast.NAMES]
         self.squad._has_key = True
         self.squad._model = NS(complete=AsyncMock())
@@ -41,7 +41,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         m = message(f"{cast.NAMES[0]} 你好")
         await self.squad._handle(0, 77, False, m)
         m.reply.assert_not_awaited()
-        m = message("<@77> hello")
+        m = message("<@77> hello", id=900)
         await self.squad._handle(0, 77, False, m)
         await self.squad._handle(0, 77, False, m)
         m.reply.assert_awaited_once()

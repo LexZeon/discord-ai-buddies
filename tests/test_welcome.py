@@ -17,6 +17,20 @@ def role(name, rid):
               managed=False, mentionable=False, is_default=lambda: False, is_assignable=lambda: True)
 
 
+def menu_of(view, index):
+    return next(c for c in view.walk_children() if isinstance(c, welcome.Menu) and c.index == index)
+
+
+def words(view):
+    """All text a member sees in a form, in order."""
+    return "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay))
+
+
+def button_rows(view):
+    rows = [c for c in view.walk_children() if isinstance(c, discord.ui.ActionRow)]
+    return [[b.label for b in r.children] for r in rows if isinstance(r.children[0], discord.ui.Button)]
+
+
 class BadgeTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory()
@@ -51,7 +65,7 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         return view
 
     async def choose(self, view, index, *values):
-        menu = next(c for c in view.children if c.row == index)
+        menu = menu_of(view, index)
         menu._refresh_state(self.action, {"values": values})
         await menu.callback(self.action)
 
@@ -137,7 +151,7 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
                           for name in welcome.AFFILIATION]
         self.member.roles = [student, role("Unrelated", 50)]
         view = await self.open_picker()
-        menu = next(c for c in view.children if c.row == 0)
+        menu = menu_of(view, 0)
         self.assertEqual(menu.max_values, 1)
         self.assertEqual([o.label for o in menu.options],
                          ["University Student", "University Staff", "Not affiliated", "Prefer not to tell"])
@@ -162,8 +176,8 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         await self.on.prepare(self.guild)
         old_registry = welcome._registry().read_bytes()
         view = await self.open_picker()
-        self.assertEqual([len(c["components"]) for c in view.to_components()], [1, 1, 1, 1, 4])
-        self.assertEqual([next(c for c in view.children if c.row == i).max_values for i in range(4)],
+        self.assertEqual(button_rows(view), [["Yes, remember", "No thanks"], ["Save", "Skip all"]])
+        self.assertEqual([menu_of(view, i).max_values for i in range(4)],
                          [1, 7, 5, 1])
         self.assertEqual(view.timeout, 900)
         await self.choose(view, 0, "University Student")
@@ -193,13 +207,13 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         roles = {r.name: r for r in self.roles}
         self.member.roles = [roles["University Staff"], roles["AI Research"], roles["Neutral"]]
         view = await self.open_picker()
-        menu = next(c for c in view.children if c.row == 3)
+        menu = menu_of(view, 3)
         self.assertEqual([o.label for o in menu.options],
                          ["Pro-AI", "Neutral", "Undecided", "Against AI", "Prefer not to tell"])
         self.assertEqual([o.label for o in menu.options if o.default], ["Neutral"])
         self.assertIn("neutral", menu.options[1].description)
         self.assertIn("still", menu.options[2].description)
-        intro = self.member.send.await_args.kwargs["embed"].description
+        intro = words(view)
         self.assertIn("oppose it", intro)
         self.assertIn("visible to server members", intro)
         await self.choose(view, 3, "Undecided")
@@ -253,8 +267,9 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
             await squad._serve(0, "offline", True, True)
         member.send.assert_awaited_once()
         dm = member.send.await_args.kwargs
-        self.assertIn("Welcome to AI Buddies", dm["embed"].title)
-        self.assertIn(welcome.CHAT_GUIDE, dm["embed"].description)
+        self.assertNotIn("embed", dm)
+        self.assertIn("Welcome to AI Buddies", words(dm["view"]))
+        self.assertIn(welcome.CHAT_GUIDE, words(dm["view"]))
         self.assertIsNone(dm["view"].deadline)
         dm["view"].finish()
 
@@ -265,7 +280,7 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await self.on.send(self.member, joining=True))
                 first = self.member.send.await_args.kwargs
                 view = first["view"]
-                initial = first["embed"].description
+                initial = words(view)
                 self.assertEqual(initial.count(welcome.CHAT_GUIDE), 1)
                 self.assertEqual(initial.count(welcome.CONSENT_QUESTION), 1)
                 dm_count = self.member.send.await_count
@@ -280,49 +295,51 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         await self.on.open_private(self.private)
                     edited = view.message.edit.await_args.kwargs
-                self.assertIsNone(edited["view"])
+                self.assertEqual(set(edited), {"view"})
+                self.assertFalse(edited["view"].is_dispatchable())
+                left = words(edited["view"])
                 self.assertEqual(self.member.send.await_count, dm_count)
-                for phrase in ("DeepSeek", "8", "5 minutes", "3 minutes", "**stop**",
+                for phrase in ("DeepSeek", "20 posts", "30 minutes", "3 minutes", "**stop**",
                                "other members", "display name", "times", "join notice",
                                "one minute", "**no reply**", "#roles", "silence, one emoji or a short line",
                                "**Reply**", "name anywhere", "ping off"):
                     self.assertIn(phrase, initial)
-                    self.assertIn(phrase, edited["embed"].description)
+                    self.assertIn(phrase, left)
 
     async def test_reopening_badges_does_not_repeat_chat_guide(self):
         await self.on.prepare(self.guild)
-        await self.open_picker()
-        self.assertNotIn(welcome.CHAT_GUIDE, self.member.send.await_args.kwargs["embed"].description)
+        self.assertNotIn(welcome.CHAT_GUIDE, words(await self.open_picker()))
         await self.on.open_private(self.private)
-        form = self.private.edit_original_response.await_args.kwargs["embed"]
-        self.assertNotIn(welcome.CHAT_GUIDE, form.description)
-        self.assertIn(welcome.CONSENT_QUESTION, form.description)
+        view = self.private.edit_original_response.await_args.kwargs["view"]
+        self.assertNotIn(welcome.CHAT_GUIDE, words(view))
+        self.assertIn(welcome.CONSENT_QUESTION, words(view))
+        await view.skip.callback(self.private)
+        self.assertNotIn("DeepSeek", words(self.private.response.edit_message.await_args.kwargs["view"]))
 
     async def test_first_welcome_form_off_by_default_then_explicit_yes_and_save(self):
         await self.on.prepare(self.guild)
         with patch.object(self.on.profiles, "read", wraps=self.on.profiles.read) as read:
             await self.on.send(self.member,joining=True)
-            intro = self.member.send.await_args.kwargs["embed"]
-            self.assertIn("Off by default",intro.description)
-            self.assertIn("1,000 UTF-8 bytes",intro.description)
-            self.assertIn("Only chats you trigger",intro.description)
-            self.assertLess(len(intro.description),4096)
             view = self.member.send.await_args.kwargs["view"]
-            buttons = view.to_components()[-1]["components"]
-            self.assertEqual([b["label"] for b in buttons],["Yes, remember","No thanks","Save","Skip all"])
+            intro = words(view)
+            self.assertIn("Off by default",intro)
+            self.assertIn("1,000 UTF-8 bytes",intro)
+            self.assertIn("Only chats you trigger",intro)
+            self.assertLess(view.content_length(),4000)
+            self.assertEqual(view.pending.content,welcome.UNSAVED)
             self.assertIsNone(view.consent)
             await self.choose(view,1,"AI Creator","AI Research")
             await view.allow_memory.callback(self.action)
             self.assertTrue(view.consent)
             self.assertTrue(view.allow_memory.emoji)
             self.assertFalse(view.decline_memory.emoji)
-            self.assertEqual([o.label for o in next(c for c in view.children if c.row==1).options
-                              if o.default],["AI Research","AI Creator"])
+            self.assertIn("Not saved yet: 📝 **Yes, remember**",view.pending.content)
+            self.assertEqual([o.label for o in menu_of(view,1).options if o.default],["AI Research","AI Creator"])
             read.assert_not_called()
         self.assertFalse(self.on.profiles._path(self.member.id).exists())
         await view.save.callback(self.action)
         self.assertTrue(self.on.profiles.read(self.member.id).enabled)
-        self.assertIn("Profile on",view.message.edit.await_args.kwargs["content"])
+        self.assertIn("Profile on",words(view.message.edit.await_args.kwargs["view"]))
         self.assertEqual({role.name for role in self.member.add_roles.await_args.args},{"AI Creator","AI Research"})
         self.assertEqual(set(welcome._read()),set(welcome.COLORS))
         self.assertEqual(self.member.send.await_count,1)
@@ -386,7 +403,7 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         self.on.profiles.manage(self.member.id,"delete")
         await view.save.callback(self.action)
         self.assertFalse(self.on.profiles.read(self.member.id).enabled)
-        self.assertIn("changed while this form was open",view.message.edit.await_args.kwargs["content"])
+        self.assertIn("changed while this form was open",words(view.message.edit.await_args.kwargs["view"]))
 
     async def test_one_click_skip_empty_submit_and_timeout_do_not_change_roles(self):
         await self.on.prepare(self.guild)
@@ -461,8 +478,8 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         self.member.remove_roles.assert_not_awaited()
         self.assertFalse(self.on._active)
         msg.edit.assert_awaited_once()
-        self.assertIsNone(msg.edit.await_args.kwargs["view"])
-        self.assertIn("Done!", msg.edit.await_args.kwargs["content"])
+        self.assertFalse(msg.edit.await_args.kwargs["view"].is_dispatchable())
+        self.assertIn("Done!", words(msg.edit.await_args.kwargs["view"]))
 
     async def test_ephemeral_open_rejects_wrong_location_user_and_unready(self):
         self.assertIsNone(await self.on.open_private(self.private))
@@ -499,7 +516,7 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await view.interaction_check(self.private))
         await view.on_timeout()
         self.assertFalse(self.on._active)
-        self.assertIn("expired", msg.edit.await_args.kwargs["content"])
+        self.assertIn("expired", words(msg.edit.await_args.kwargs["view"]))
         self.member.add_roles.assert_not_awaited()
         self.member.remove_roles.assert_not_awaited()
 

@@ -92,7 +92,7 @@ async def decide(complete, text, candidates, active, excerpts):
         allowed.add(active)
     # Keep speaker labels and linkage. The gate needs no handles, IDs, profile or long history.
     context = [{k:v for k,v in brain._speaker_labels(row).items() if k in
-                ("speaker","kind","text","reply_to","reply_to_line","current_reply_target","excerpted")}
+                ("speaker","kind","text","reply_to","reply_to_line","current_reply_target","excerpted","age")}
                for row in excerpts]
     data = {"candidates":aliases, "active":cast.EN[active] if active is not None else None,
             "recent":context, "message":text}

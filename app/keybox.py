@@ -99,9 +99,9 @@ class Setup:
             self.field(right, name)
         self.link(right, "Discord Developer Portal ↗", "Discord 开发者后台 ↗", PORTAL).pack(anchor="w", pady=(10, 0))
         self.label(root, "Start with one bot. Each extra account needs its own token. Enable Message Content for name calls.\n"
-                         "Setting a roles channel lets Koko create 18 badges and post a picker. A welcome channel enables greetings.",
+                         "A roles channel lets Koko create 18 badges and post a picker. Members then stay invisible to the bots until they opt in. A welcome channel enables greetings.",
                    "至少填一位伙伴的令牌。每个独立账号使用不同的令牌，按名字唤醒需要打开消息内容权限。\n"
-                   "填写身份组频道后，Koko 可创建 18 个身份组并发布领牌消息。填写欢迎频道后，伙伴会问候新人。",
+                   "填写身份组频道后，Koko 可创建 18 个身份组并发布领牌消息，成员要自己选择可见，机器人才看得到。填写欢迎频道后，伙伴会问候新人。",
                    12, wrap=770).pack(fill="x", padx=24, pady=(12, 8))
         actions = tk.Frame(root, bg=BG)
         actions.pack(side="bottom", fill="x", padx=24, pady=(2, 18))

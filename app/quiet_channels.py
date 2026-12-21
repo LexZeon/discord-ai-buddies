@@ -1,7 +1,5 @@
 """Owner controls for the 60-second responder. Never stores member data."""
 import json
-import os
-import tempfile
 
 import discord
 
@@ -80,10 +78,8 @@ class Channels:
         else:
             return "Unknown setting."
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile("w",dir=self.path.parent,delete=False) as f:
-                json.dump(dict(guild=settings.GUILD_ID,public=public,on=sorted(inc),off=sorted(exc)),f)
-            os.replace(f.name,self.path)
+            settings.replace(self.path,json.dumps(dict(guild=settings.GUILD_ID,public=public,
+                                                       on=sorted(inc),off=sorted(exc))))
         except OSError:
             return "I couldn't save that setting. No change was made."
         self.all_public, self.include, self.exclude = public, inc, exc

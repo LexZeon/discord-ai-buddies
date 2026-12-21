@@ -1,5 +1,6 @@
 """Bounded public Discord context. Never cache the channel history locally."""
 import asyncio
+from datetime import datetime
 import re
 import unicodedata
 
@@ -8,15 +9,17 @@ import discord
 import brain
 import cast
 import followup
+import short_chat
 import profiles
 import settings
 import unanswered
 import yuki
 
-LIMIT = 8
-SECONDS = 300
+LIMIT = 20
+SECONDS = 1800
 MAX_TEXT = 180
-MAX_TOTAL = 1100
+MAX_TOTAL = 3000
+PAUSE = 180  # Seconds between two posts that can still belong to one thought.
 _SENSITIVE = re.compile(
     r"(?i)\b(?:passphrase|private.?key|api.?key|authorization|access.?key|session.?id|"
     r"client.?secret|bearer|password|passcode|secret)\b|"
@@ -78,6 +81,11 @@ def _timestamp(stamp):
     return stamp.astimezone(brain.PACIFIC).isoformat(timespec="seconds")
 
 
+def _ago(seconds):
+    """Models judge a stated age more reliably than the gap between two clock times."""
+    return "under 1 min ago" if seconds < 60 else f"{int(seconds // 60)} min ago"
+
+
 def scene(message, trigger):
     if (message is None or not public_room(message) or message.author.bot
             or getattr(message, "webhook_id", None) or followup.opted_out(message.content)):
@@ -93,19 +101,43 @@ def scene(message, trigger):
     return info
 
 
+def thought(rows, sent_at):
+    """Count the asker's posts just before the final one when together they form one thought.
+
+    People often write an idea over several posts and end with "hmm". Nobody else may have
+    spoken in between. A Discord Reply is aimed at someone, so it ends the count. Return 0
+    if every one of these posts is only a short reaction.
+    """
+    lines, later = [], datetime.fromisoformat(sent_at)
+    for row in reversed(rows):
+        if (row["speaker"], row["kind"]) != ("you", "member") or "reply_to" in row or "text" not in row:
+            break
+        stamp = datetime.fromisoformat(row["sent_at"])
+        if (later - stamp).total_seconds() > PAUSE:
+            break
+        lines.append(row["text"])
+        later = stamp
+    return len(lines) if any(not short_chat.candidate(text) for text in lines) else 0
+
+
 _ASKS_JOIN = re.compile(
     r"\b(?:welcome|greet|say (?:hi|hello)|who(?:'s| is) new|new (?:member|arrival|person|joiner)s?|"
     r"who (?:has |just |recently )*(?:joined|arrived|came|got here|is joining))\b"
     r"|欢迎|新人|新成员|谁.{0,6}(?:来|加入|进群)|(?:进群|加入|来的).{0,5}谁|打个招呼", re.I)
 
 
-def select(messages, current, *, include_others):
-    """Newest-first input. Only unprivileged, same-channel text may enter a quote."""
+def select(messages, current, *, include_others, hidden=frozenset()):
+    """Newest-first input. Only unprivileged, same-channel text may enter a quote.
+
+    hidden lists posts by invisible members. Each run of them becomes one empty marker,
+    so a character knows that it missed something, but not who wrote it or what it said.
+    """
     cid = current.channel.id
     if (getattr(current.guild, "id", None) != settings.GUILD_ID
             or cid == settings.ROLES_CHANNEL_ID):
         return []
     others, chosen, blocked = {}, [], set()
+    gaps = {}  # Every hidden post in a run points at the marker that stands for it.
     budget = MAX_TOTAL
     replying_to = getattr(getattr(current, "reference", None), "message_id", None)
     asks_about_join = _ASKS_JOIN.search(current.content or "")
@@ -115,6 +147,13 @@ def select(messages, current, *, include_others):
             continue
         age = (current.created_at-m.created_at).total_seconds()
         if age < 0 or age > SECONDS:
+            continue
+        if m.id in hidden:
+            if not chosen or chosen[-1][1]["kind"] != "invisible":
+                chosen.append((m.id, {"speaker": "invisible member", "kind": "invisible"}, None))
+            gaps[m.id] = chosen[-1][0]
+            if replying_to == m.id:
+                chosen[-1][1]["current_reply_target"] = True
             continue
         uid = m.author.id
         if uid in blocked or (m.author.bot and uid not in settings.APP_IDS):
@@ -151,7 +190,7 @@ def select(messages, current, *, include_others):
             if text.startswith(("One-minute replies", "Daily posts", "Memory cleared",
                                 "I didn’t send this to the AI service.", "Please keep your message to",
                                 "I’ve reached today’s chat limit.", "Please give me a moment",
-                                "Chat is not configured", "Profile on.", "Profile off.", "Profile deleted",
+                                "Chat is not configured", "Lots of chats at once", "Profile on.", "Profile off.", "Profile deleted",
                                 "Your profile was updated.", "Your shared profile", "DM me, @mention",
                                 "Already in your profile.", "That addition would exceed", "Use up to 1,000 UTF-8 bytes",
                                 "With your permission, the six bots share", "I couldn’t access your profile.",
@@ -173,7 +212,7 @@ def select(messages, current, *, include_others):
         limit=min(MAX_TEXT,budget)
         excerpt = bot_excerpt(clean,limit) if m.author.bot else clean[:limit]
         row = {"speaker": speaker, "kind": "bot" if m.author.bot else "member",
-               "sent_at": _timestamp(m.created_at)}
+               "sent_at": _timestamp(m.created_at), "age": _ago(age)}
         if is_join:
             row.update(kind="event", event="member_joined")
         else:
@@ -196,6 +235,7 @@ def select(messages, current, *, include_others):
     result = []
     positions = {}
     for mid, row, parent in reversed(chosen):
+        parent = gaps.get(parent, parent)
         if parent in positions:
             row["reply_to"], row["reply_to_line"] = positions[parent]
         result.append(row)
@@ -224,8 +264,28 @@ def with_invitation(rows, invitation):
     return list(reversed(selected))
 
 
-async def fetch(message, *, after_id=0):
-    """Fetch on demand, excluding private channels, threads, DMs and #roles."""
+def after_resets(messages, forgotten):
+    """Newest first. Leave out what a member wrote before a memory reset, and the bots' answers to it.
+
+    An answer whose question can't be checked is left out as well.
+    """
+    kept, ids, latest = [], set(), max(forgotten.values(), default=0)
+    for m in reversed(messages):
+        if not m.author.bot:
+            lost = m.id <= forgotten.get(m.author.id, 0)
+        else:
+            link = getattr(m, "reference", None)
+            asked, asker = getattr(link, "message_id", None), getattr(getattr(link, "resolved", None), "author", None)
+            lost = m.id <= latest and asked not in ids and (
+                asker is None or asker.bot or asked <= forgotten.get(asker.id, 0))
+        if not lost:
+            kept.append(m)
+            ids.add(m.id)
+    return kept[::-1]
+
+
+async def fetch(message, *, sight, forgotten={}):
+    """Fetch on demand, excluding private channels, threads, DMs, #roles and invisible members."""
     ch = message.channel
     if (not public_room(message) or not getattr(message,"id",0)
             or followup.opted_out(message.content)):
@@ -233,8 +293,13 @@ async def fetch(message, *, after_id=0):
     async def read():
         cutoff = discord.utils.utcnow().timestamp() - SECONDS
         prior = [m async for m in ch.history(limit=LIMIT,before=message)
-                 if m.id>after_id and m.created_at.timestamp() >= cutoff]
-        return select(prior, message, include_others=True) if public_room(message) else []
+                 if m.created_at.timestamp() >= cutoff]
+        prior = after_resets(prior, forgotten)
+        kept, hidden = await sight.only(prior, message)
+        # Replace nothing but the member's posts, so the order of the talk stays intact.
+        shown = {m.id for m in kept}
+        prior = [m for m in prior if m.id in shown or m.id in hidden]
+        return select(prior, message, include_others=True, hidden=hidden) if public_room(message) else []
     try:
         return await asyncio.wait_for(read(), timeout=2.5)
     except (discord.DiscordException, OSError, asyncio.TimeoutError):

@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import tempfile
 import time
 
 import discord
@@ -39,7 +37,7 @@ CHAT_GUIDE = (
     "DeepSeek processes chats and may check follow-ups. It can check a bot’s name anywhere in a "
     "public message to decide who should answer, if anyone. For short reactions in public chat, "
     "it may choose silence, one emoji or a short line. Public replies can use your display name, "
-    "channel and up to 8 posts from the same public text channel in the last 5 minutes, including "
+    "channel and up to 20 posts from the same public text channel in the last 30 minutes, including "
     "other members’ messages, display names, times and who replied to whom. Questions about arrivals "
     "can include a public join notice. Keep sensitive details out of chat.\n\n"
     "In public text channels with auto-replies enabled (except **#roles**), an unanswered message "
@@ -49,15 +47,30 @@ CHAT_GUIDE = (
     "opt in, **profile off** to pause or **profile delete** to erase it and turn it off."
 )
 CONSENT_QUESTION = (
-    "**5 · Can we remember your interests, preferences and everyday moments?**\n"
-    "If you opt in, the six bots share one locally encrypted note (up to 1,000 UTF-8 bytes). "
+    "## 📝 Profile\n"
+    "**Can the bots remember little things about you?** Off by default.\n"
+    "If you say yes, the six bots share one locally encrypted note (up to 1,000 UTF-8 bytes). "
     "It can include small things like a snack you tried or a project you finished. "
     "Only your own public chats with a bot can update it automatically. Only chats you trigger "
     "send your note to DeepSeek, including DMs. This choice is private and gives you no badge.\n"
-    "Choose **Yes, remember** or **No thanks**, then **Save**. Off by default. "
-    "**No thanks** pauses an existing note. Leave blank to keep your setting. **Skip all** discards changes.\n"
-    "Changed your mind? DM any bot **profile on** or **profile off** anytime."
+    "**No thanks** pauses an existing note. Pick neither to keep your setting. DM any bot **profile** to "
+    "read your note or **profile delete** to erase it."
 )
+SIGHT_QUESTION = (
+    "## 👀 Visibility\n"
+    "**Can the AI bots see you?** Right now: {now}\n"
+    "While they can’t, they skip your messages, never reply to you and send nothing you write to DeepSeek. "
+    "Pick **Bots can see me** to chat with them. You can switch back anytime. They stop at once and "
+    "forget your recent chats."
+)
+SIGHT_GUIDE = (
+    "**The AI bots can’t see you by default.** They skip your messages, never reply to you and send "
+    "nothing you write to DeepSeek. To chat with them, open **Edit my roles** in **#roles**, pick "
+    "**Bots can see me**, then **Save**. Switch back anytime. They stop at once and forget your recent chats."
+)
+SEEN, UNSEEN = "👀 **Bots can see me**", "🙈 **Bots can’t see me**"
+UNSAVED = "Nothing changes until you tap **Save**."
+BLUE, YELLOW, PINK = 0x347FDA, 0xFEE75C, 0xEB459E
 
 
 def _in_roles(interaction):
@@ -86,10 +99,7 @@ def _read():
 
 def _write(ids):
     data = {"guild": settings.GUILD_ID, "bot": settings.APP_IDS[0], "roles": ids}
-    settings.HOME.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=settings.HOME, delete=False) as f:
-        json.dump(data, f)
-    os.replace(f.name, _registry())
+    settings.replace(_registry(), json.dumps(data))
 
 
 def _can_manage(guild):
@@ -106,8 +116,9 @@ def _safe(ids, roles, channels):
 
 
 class Onboarding:
-    def __init__(self, client, *, profile_store=None):
+    def __init__(self, client, *, profile_store=None, sight=None):
         self.client = client
+        self.sight = sight
         self.profiles = profile_store if profile_store is not None else profiles.Store()
         self._setup = asyncio.Lock()
         self._changes = tuple(asyncio.Lock() for _ in range(32))
@@ -198,28 +209,11 @@ class Onboarding:
             current = {name for name, rid in ids.items() if rid in held}
         except (OSError, ValueError):
             current = set()
-        view = Survey(self, member.id, current, private=private)
-        intro = discord.Embed(
-            title="🐳  Welcome to AI Buddies!" if joining else "🐳  AI Buddies badges",
-            description=(
-                "*Anyone’s Intelligence*\n\n"
-                "I’m Koko. Everyone’s welcome, whether you support AI, "
-                "oppose it, take a neutral stance or are still deciding. **Skip all** to jump right in.\n\n"
-                "**All five questions are optional.** Pick one affiliation and one stance at most, "
-                "plus any interests and goals. Badges are self-reported, **visible to server members** "
-                "and give no extra access. Badge choices stay on Discord.\n\n"
-                "Untouched menus keep your badges. **Prefer not to tell** clears your affiliation or stance. "
-                "**None** clears your interests or goals."),
-            colour=0x347FDA)
-        if joining:
-            # Keep the guide on the original welcome DM when the temporary menus close.
-            view.closed_embed = discord.Embed(title=intro.title, description=CHAT_GUIDE, colour=intro.colour)
-            intro.description += "\n\n" + CHAT_GUIDE
-        intro.description += "\n\n" + CONSENT_QUESTION
-        duration = "Closes in 14 minutes" if private else "Closes after 15 minutes of inactivity"
-        intro.set_footer(text=duration + "   ·   Reopen in #roles or DM Koko roles")
+        sight = self.sight if self.sight and self.sight.ready(self.client.get_guild(settings.GUILD_ID)) else None
+        view = Survey(self, member.id, current, private=private, joining=joining,
+                      visible=sight.sees(member) if sight else None)
         try:
-            view.message = await deliver(embed=intro, view=view, allowed_mentions=discord.AllowedMentions.none())
+            view.message = await deliver(view=view, allowed_mentions=discord.AllowedMentions.none())
         except discord.DiscordException:
             view.stop()
             return None
@@ -279,6 +273,9 @@ class Onboarding:
 
 
 class Menu(discord.ui.Select):
+    QUESTIONS = ("What’s your community affiliation?", "What are your interests?",
+                 "What would you like to do?", "Where do you stand on AI?")
+
     def __init__(self, index, current):
         self.index = index
         names = GROUPS[index]
@@ -299,12 +296,8 @@ class Menu(discord.ui.Select):
                                                  description="No stance badge"))
         else:
             options.append(discord.SelectOption(label="None · clear this section", value="none"))
-        super().__init__(row=index, options=options, min_values=1,
-                         max_values=1 if index in SINGLE_CHOICE else len(names),
-                         placeholder=("1   ·   What’s your community affiliation?",
-                                      "2   ·   What are your interests?",
-                                      "3   ·   What would you like to do?",
-                                      "4   ·   Where do you stand on AI?")[index])
+        super().__init__(options=options, min_values=1, max_values=1 if index in SINGLE_CHOICE else len(names),
+                         placeholder="Pick one" if index in SINGLE_CHOICE else "Pick any")
 
     async def callback(self, interaction):
         picked = set(self.values)
@@ -320,21 +313,80 @@ class Menu(discord.ui.Select):
         await interaction.response.defer()
 
 
-class Survey(discord.ui.View):
-    def __init__(self, owner, user_id, current, *, private=False):
+class Press(discord.ui.Button):
+    """A button whose handler lives on the form."""
+
+    def __init__(self, handler, **options):
+        super().__init__(**options)
+        self.handler = handler
+
+    async def callback(self, interaction):
+        await self.handler(interaction)
+
+
+def closed(text, guide=None):
+    """What stays in place of a closed form. This kind of message can't hold plain content or an embed."""
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.TextDisplay(text))
+    if guide:
+        view.add_item(discord.ui.Container(discord.ui.TextDisplay(guide), accent_colour=BLUE))
+    view.stop()  # Nothing to click, so Discord.py need not keep it.
+    return view
+
+
+class Survey(discord.ui.LayoutView):
+    def __init__(self, owner, user_id, current, *, private=False, visible=None, joining=False):
         super().__init__(timeout=840 if private else 900)
         # The original interaction expires after 15 minutes, even if the user is still active.
         self.deadline = time.monotonic() + 840 if private else None
         self.owner, self.user_id, self.original = owner, user_id, current
         self.message, self.choices = None, {}
-        self.closed_embed = None
         self.consent = None
+        # None means untouched. Saving an untouched switch never changes a role.
+        self.visible, self.sight_choice = visible, None
+        # The chat guide of the welcome DM stays there when the form closes.
+        self.guide = None
+        if joining:
+            self.guide = CHAT_GUIDE if visible is None else SIGHT_GUIDE + "\n\n" + CHAT_GUIDE
         try:
             self.revision = owner.profiles.revision(user_id)
         except OSError:
             self.revision = False
-        for i in range(len(GROUPS)):
-            self.add_item(Menu(i, current))
+
+        text, row, box = discord.ui.TextDisplay, discord.ui.ActionRow, discord.ui.Container
+        plain = discord.ButtonStyle.secondary
+        intro = [text(("# 🐳 Welcome to AI Buddies!" if joining else "# 🐳 Your AI Buddies roles") +
+                      "\n*Anyone’s Intelligence*\n"
+                      "I’m Koko. Everyone’s welcome, whether you support AI, "
+                      "oppose it, take a neutral stance or are still deciding. "
+                      "**Everything here is optional.** **Skip all** to jump right in.")]
+        if joining:
+            intro.append(text(CHAT_GUIDE))
+        self.add_item(box(*intro, accent_colour=BLUE))
+        badges = [text("## 🏷️ Badges\n"
+                       "Self-reported, **visible to server members**, no extra access. Badge choices stay on Discord. "
+                       "Untouched menus keep your badges. **Prefer not to tell** clears your affiliation or stance. "
+                       "**None** clears your interests or goals.")]
+        for i, question in enumerate(Menu.QUESTIONS):
+            badges += [text(f"**{question}**"), row(Menu(i, current))]
+        self.add_item(box(*badges, accent_colour=BLUE))
+        # The two privacy choices sit right above Save, where Discord opens a new message.
+        self.show_me = Press(self.see, label="Bots can see me", emoji="👀")
+        self.hide_me = Press(self.unsee, label="Bots can’t see me", emoji="🙈")
+        if visible is not None:
+            self.add_item(box(text(SIGHT_QUESTION.format(now=SEEN if visible else UNSEEN)),
+                              row(self.show_me, self.hide_me), accent_colour=YELLOW))
+        self.allow_memory = Press(self.remember, label="Yes, remember", style=plain)
+        self.decline_memory = Press(self.dont_remember, label="No thanks", style=plain)
+        self.add_item(box(text(CONSENT_QUESTION), row(self.allow_memory, self.decline_memory), accent_colour=PINK))
+        self.pending = text(UNSAVED)
+        self.add_item(self.pending)
+        self.save = Press(self.on_save, label="Save", style=discord.ButtonStyle.success)
+        self.skip = Press(self.on_skip, label="Skip all", style=plain)
+        self.add_item(row(self.save, self.skip))
+        self.add_item(text(("-# Closes in 14 minutes" if private else "-# Closes after 15 minutes of inactivity") +
+                           " · Reopen in #roles or DM Koko roles"))
+        self._paint()
 
     async def interaction_check(self, interaction):
         guild = self.owner.client.get_guild(settings.GUILD_ID)
@@ -364,7 +416,7 @@ class Survey(discord.ui.View):
     async def dismiss(self, text):
         if self.message:
             try:
-                await self.message.edit(content=text, embed=self.closed_embed, view=None)
+                await self.message.edit(view=closed(text, self.guide))
             except discord.DiscordException:
                 pass
 
@@ -372,23 +424,52 @@ class Survey(discord.ui.View):
         self.finish()
         await self.dismiss("Your picker expired. No changes were made. " + AGAIN)
 
-    async def choose_memory(self, interaction, enabled):
-        if self.is_finished() or self.owner._active.get(self.user_id) is not self:
-            return
-        # Tapping the selected option again clears the pending choice.
-        self.consent = None if self.consent is enabled else enabled
-        for item, value in ((self.allow_memory, True), (self.decline_memory, False)):
-            selected = self.consent is value
-            item.style = discord.ButtonStyle.primary if selected else discord.ButtonStyle.secondary
-            item.emoji = "✅" if selected else None
-        await interaction.response.edit_message(view=self)
+    def live(self):
+        return not self.is_finished() and self.owner._active.get(self.user_id) is self
 
-    @discord.ui.button(label="Yes, remember", style=discord.ButtonStyle.secondary, row=4)
-    async def allow_memory(self, interaction, button):
+    def _paint(self):
+        """Show the chosen buttons in colour and name every choice that still needs Save."""
+        on, off = discord.ButtonStyle.primary, discord.ButtonStyle.secondary
+        seen = self.visible if self.sight_choice is None else self.sight_choice
+        self.show_me.style, self.hide_me.style = (on, off) if seen else (off, on)
+        for item, value in ((self.allow_memory, True), (self.decline_memory, False)):
+            item.style = on if self.consent is value else off
+            item.emoji = "✅" if self.consent is value else None
+        waiting = []
+        if self.sight_choice is not None:
+            waiting.append(SEEN if self.sight_choice else UNSEEN)
+        if self.consent is not None:
+            waiting.append("📝 **Yes, remember**" if self.consent else "📝 **No thanks**")
+        self.pending.content = "Not saved yet: " + " · ".join(waiting) + ". Tap **Save**." if waiting else UNSAVED
+
+    async def choose_sight(self, interaction, visible):
+        if self.live():
+            self.sight_choice = visible
+            self._paint()
+            await interaction.response.edit_message(view=self)
+
+    async def see(self, interaction):
+        await self.choose_sight(interaction, True)
+
+    async def unsee(self, interaction):
+        await self.choose_sight(interaction, False)
+
+    async def save_sight(self, guild, interaction):
+        if self.sight_choice is None:
+            return ""
+        return " " + (await self.owner.sight.choose(guild, self.user_id, self.sight_choice, interaction.id))[1]
+
+    async def choose_memory(self, interaction, enabled):
+        if self.live():
+            # Tapping the selected option again clears the pending choice.
+            self.consent = None if self.consent is enabled else enabled
+            self._paint()
+            await interaction.response.edit_message(view=self)
+
+    async def remember(self, interaction):
         await self.choose_memory(interaction, True)
 
-    @discord.ui.button(label="No thanks", style=discord.ButtonStyle.secondary, row=4)
-    async def decline_memory(self, interaction, button):
+    async def dont_remember(self, interaction):
         await self.choose_memory(interaction, False)
 
     def save_memory(self):
@@ -402,25 +483,22 @@ class Survey(discord.ui.View):
         except (OSError, ValueError):
             return " I couldn’t save your memory choice. DM **profile** to check it."
 
-    @discord.ui.button(label="Save", style=discord.ButtonStyle.success, row=4)
-    async def save(self, interaction, button):
-        if (self.is_finished() or self.owner._active.get(self.user_id) is not self
-                or interaction.user.id != self.user_id):
+    async def on_save(self, interaction):
+        if not self.live() or interaction.user.id != self.user_id:
             return
         self.finish()
         await interaction.response.defer()
         memory = self.save_memory()
+        guild = self.owner.client.get_guild(settings.GUILD_ID)
+        sight = await self.save_sight(guild, interaction)
         try:
-            guild = self.owner.client.get_guild(settings.GUILD_ID)
             text = await self.owner._apply(guild, self.user_id, self.original, self.choices)
         except (OSError, ValueError, discord.DiscordException):
             text = "I couldn’t finish the update. Reopen the picker to check your badges."
-        await self.dismiss(text + memory + " " + AGAIN)
+        await self.dismiss(text + sight + memory + " " + AGAIN)
 
-    @discord.ui.button(label="Skip all", style=discord.ButtonStyle.secondary, row=4)
-    async def skip(self, interaction, button):
+    async def on_skip(self, interaction):
         if self.is_finished():
             return
         self.finish()
-        await interaction.response.edit_message(
-            content="Welcome aboard! No changes made. " + AGAIN, view=None, embed=self.closed_embed)
+        await interaction.response.edit_message(view=closed("Welcome aboard! No changes made. " + AGAIN, self.guide))

@@ -67,8 +67,21 @@ Use `--lang en` or `--lang zh` for operator messages. Switches in the desktop UI
 - Try `Rika, pass the mic to the shy owl` in a public text channel. Rika can mention Mimi, who replies once under the invitation. If a buddy just listed several names, `@ them out` picks **one** available guest from that list. Guests cannot start a chain. Another member posting in between does not cancel a guest reply or give the guest control of that member’s conversation.
 - Chat follows the member’s language. Discord system notices are in English. The desktop panel’s local chat preview uses DeepSeek and stays out of Discord.
 - A typed `@who` or `@ who` can describe a teammate. Try `Mimi, @who likes to say bloop?` with no Discord autocomplete. For two parts, try `Rika, give one reason to build a bike lane, then invite Zeno to challenge it.` The invitation tells the guest which part to answer.
+- An idea written over several posts in a row gets one answer to the whole idea. In a DM, messages sent while a bot is still replying are answered together.
 - Memory starts off. DM `profile on` to opt in, `profile` to inspect, `profile add …` or `profile set …` to edit, `profile off` to pause and `profile delete` to erase and disable. `forget` clears recent conversation for that member separately.
 - Owners can use `Koko auto on` in one public channel, `Koko auto off`, `Koko auto status`, `Koko auto all` or `Koko auto reset`. With this enabled, one buddy may tag the author after 60 seconds of silence. `Koko morning on` selects a channel for an English AI digest at 8 AM Pacific while online. `Koko 开启早报` selects Chinese. `Koko morning off` disables it. `Koko brief` requests one now.
+
+## Who the bots can see
+
+With a roles channel, the bots can’t see a member until that member opts in. Koko creates two roles without permissions, **Visible to AI Bots** and **Invisible to AI Bots**. Neither role, or both, means invisible.
+
+- An invisible member’s post is dropped when it arrives. It gets no reply, is not sent to DeepSeek and is not used as context for someone else. The program still receives it from Discord and checks it on the host for a bot’s name, only to show the question below.
+- Members switch in the private **Edit my roles** form: pick **Bots can see me** or **Bots can’t see me** in the yellow box, then **Save**. Turning it off works at once and forgets the recent chat.
+- The first time an undecided member calls a bot, Koko asks with two buttons in a DM. With closed DMs, Koko asks in the channel and removes that message after 60 seconds. Each member is asked once.
+- The characters know that some members are invisible, never who. Where an invisible member spoke nearby, DeepSeek gets one empty marker without a name, text or time.
+- By DM, an invisible member can still use `Koko roles`, `profile`, `profile off` and `profile delete`.
+
+Without a roles channel there is nowhere to choose, so every member stays visible. **Updating an installation that already has a roles channel?** Everyone starts invisible after the update. Tell your members first.
 
 ## Headless configuration
 
@@ -80,17 +93,17 @@ Use the local form or inject environment variables through your deployment platf
 | `BUDDIES_DEEPSEEK_API_KEY` | Required. Used for this installation’s model requests. |
 | `BUDDIES_KOKO_TOKEN`, `BUDDIES_RIKA_TOKEN`, `BUDDIES_MIMI_TOKEN`, `BUDDIES_ZENO_TOKEN`, `BUDDIES_NIKO_TOKEN`, `BUDDIES_YUKI_TOKEN` | At least one. One distinct bot token per account. |
 | `BUDDIES_GENERAL_CHANNEL_ID` | Optional. Allow a random connected buddy to welcome newcomers. Requires Koko. |
-| `BUDDIES_ROLES_CHANNEL_ID` | Optional. Allow Koko to create up to 18 self-selected, zero-permission badges and post a picker and reaction boards. Use a dedicated channel. |
+| `BUDDIES_ROLES_CHANNEL_ID` | Optional. Allow Koko to create up to 18 self-selected, zero-permission badges and post a picker and reaction boards. Use a dedicated channel. This also turns on [opt-in visibility](#who-the-bots-can-see): members stay invisible to the bots until they choose otherwise. |
 | `BUDDIES_TEST_CHANNEL_ID` | Optional. Enable one-minute replies here by default. This is also the reset target. |
 | `BUDDIES_LANG` | Optional. `en` or `zh`. |
 | `BUDDIES_HOME` | Optional private directory outside Git. Default is `%LOCALAPPDATA%\DiscordAIBuddies` on Windows or `~/.local/share/DiscordAIBuddies` elsewhere. |
 | `DEEPSEEK_MODEL` | Optional. Defaults to [deepseek-flash](https://api-docs.deepseek.com/quick_start/pricing/). Choose a model supporting tools and JSON output. |
 
-Optional channels and daily publishing start disabled. Assign the roles channel only after reviewing the badges in [app/welcome.py](app/welcome.py). Keep that channel read-only for members. Existing roles with the same names are skipped for safety. If setup needs repair, the server owner can send `Koko setup roles` after resolving the conflict.
+Optional channels and daily publishing start disabled. Assign the roles channel only after reviewing the badges in [app/welcome.py](app/welcome.py). Keep that channel read-only for members. Existing roles with the same names are skipped for safety. If setup needs repair, the server owner can DM Koko `setup roles` after resolving the conflict.
 
 ## Member privacy and costs
 
-Tell members before granting the bots access. DeepSeek may receive a triggering message, recent turns, safe display names, timestamps, reply relationships and up to eight nearby messages within five minutes in the same public text channel. This includes other people's posts. Attachments and the configured roles channel are excluded from nearby context. `no reply` skips plain-name and automatic checks and excludes the message from nearby context. Never post secrets.
+Tell members before granting the bots access. DeepSeek may receive a triggering message, recent turns, safe display names, timestamps, reply relationships and up to 20 nearby messages within 30 minutes in the same public text channel. This includes other people's posts. With a roles channel, only members who chose to be visible are included. Attachments and the configured roles channel are excluded from nearby context. `no reply` skips plain-name and automatic checks and excludes the message from nearby context. Never post secrets.
 
 Each opted-in member has one shared profile of up to 1,000 UTF-8 bytes. Only the triggering member’s note is provided to the model. Their public chats can update it automatically. DMs can use the note, and automatic extraction from DMs is disabled. Yuki’s nickname opt-out is separate.
 

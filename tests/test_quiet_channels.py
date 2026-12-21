@@ -140,7 +140,7 @@ class ChannelSettings(unittest.TestCase):
 
     def test_failed_save_does_not_change_live_or_saved_settings(self):
         self.change("auto reset", self.general)
-        with patch.object(quiet_channels.os, "replace", side_effect=OSError()):
+        with patch.object(quiet_channels.settings.os, "replace", side_effect=OSError()):
             self.assertIn("couldn't save", self.change("auto all", self.general))
         self.assert_defaults(self.control)
         self.assert_defaults(quiet_channels.Channels())

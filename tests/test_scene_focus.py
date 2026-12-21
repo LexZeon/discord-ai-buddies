@@ -53,9 +53,9 @@ class QuoteTests(unittest.TestCase):
 
     def test_multilingual_excerpts_obey_both_limits(self):
         for text in ("猫头鹰借来了一张图纸" * 26, "the little owl has a diagram " * 11):
-            quotes = self.select(*(self.message(i, text, speaker=test_nearby.MIMI) for i in range(1, 9)))
-            self.assertLessEqual(len(quotes), 8)
-            self.assertLessEqual(sum(len(r["text"]) for r in quotes), 1100)
+            quotes = self.select(*(self.message(i, text, speaker=test_nearby.MIMI) for i in range(1, 26)))
+            self.assertLessEqual(len(quotes), nearby.LIMIT)
+            self.assertLessEqual(sum(len(r["text"]) for r in quotes), nearby.MAX_TOTAL)
             self.assertTrue(all(0 < len(r["text"]) <= 180 and r["excerpted"] for r in quotes))
             self.assertTrue(quotes[-1]["text"].endswith(text.strip()[-10:]))
 

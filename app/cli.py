@@ -57,8 +57,8 @@ def terminal_setup(t):
     data = settings.saved()
     print(t("Enter keeps the saved value. A single - clears a field. Secrets are hidden.",
             "回车保留原有设置，单独输入 - 清除一项。密钥输入不可见。"))
-    print(t("Optional channels enable public greetings, 18 badge roles and the one-minute responder.",
-            "填写可选频道可开启公开欢迎、创建 18 个身份组、启用一分钟自动接话。"))
+    print(t("Optional channels enable public greetings, 18 badge roles with opt-in visibility and the one-minute responder.",
+            "填写可选频道可开启公开欢迎、创建 18 个身份组（成员默认对机器人隐形）、启用一分钟自动接话。"))
     try:
         for name in settings.FIELDS:
             if "BUDDIES_" + name in os.environ:

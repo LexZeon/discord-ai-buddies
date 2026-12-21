@@ -58,6 +58,8 @@ For memory checks, start with an opted-in, disposable profile. Try a clear prefe
 | Invalid token / 令牌错误 | Match each token to the Bot page. Confirm it is current, distinct and complete. 核对角色与令牌，必要时由持有人换新。 |
 | Only @ and DMs work / 只能 @ 或私聊 | Enable Message Content Intent, save and restart. 开启并保存消息内容权限后重启。 |
 | Name call ignored / 喊名字没回复 | Try an explicit @ in a writable test channel. Check permissions, cooldowns, Message Content and whether routing treated it as an indirect reference. 短回应和第三人称提及可能被判断为无需回复。 |
+| Bots ignore a member / 机器人不理某位成员 | With a roles channel, members are invisible until they pick **Bots can see me** in **Edit my roles**. 配置了身份组频道时，成员要先选可见。 |
+| Nobody gets answers after an update / 更新后谁都没回复 | Expected once with an existing roles channel, because everyone starts invisible. If nobody can opt in, check the two visibility roles in [server setup](SERVER.md). 更新后默认隐形，请通知群友选择。 |
 | No join survey / 没入群问卷 | Check Koko’s Server Members Intent, role setup, channel access and recipient DM settings. 确认成员允许接收私信。 |
 | Badges pending / 身份组未就绪 | See [server setup](SERVER.md). Check hierarchy, same-name roles, existing grants and channel overrides. 核对权限和层级，勿扩大到管理员。 |
 | Duplicate instance / 已有实例 | Use the same `BUDDIES_HOME` for `--status` and `--stop`. Stop the old instance before switching modes. 不要终止其他 Python 进程。 |

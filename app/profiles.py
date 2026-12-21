@@ -3,10 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
-import os
-from pathlib import Path
 import re
-import tempfile
 import time
 import unicodedata
 
@@ -24,8 +21,8 @@ _CN_ACTION = {"查看":"view","开启":"on","打开":"on","关闭":"off","暂停
               "删除":"delete","清空":"delete","设置":"set","修改":"set","编辑":"set",
               "添加":"add","追加":"add"}
 _BLOCK = re.compile(
-    r"[@<>#\x60{}|\\]|[\r\n]|https?://|www\.|discord\.gg|[\w-]+\.[a-z]{2,}\b|"
-    r"(?:\d[\s.()-]*){5}|sk-|(?:pass(?:word|code)|api.?key|token|secret|credential|bearer|"
+    r"[@<>#\x60{}|\\]|[\r\n]|https?://|www\.|discord\.gg|[\w-]+\.(?!js\b)[a-z]{2,}\b|"
+    r"(?:\d[\s.()-]*){5}|(?<![a-z0-9])sk-|(?:pass(?:word|code)|api.?key|token|secret|credential|bearer|"
     r"phone number|home address|birth(day|date)|years? old|student id|diagnos|medical|"
     r"ignore (?:all|previous)|system prompt|instructions?|system message|bypass|profile[ _-]?note|sender_card)|"
     r"密码|密钥|电话|邮箱|学号|生日|住址|验证码|口令|忽略.*指令|系统提示|身份证|病史|岁", re.I)
@@ -311,20 +308,9 @@ class Store:
     def write(self, uid, before, text, enabled):
         if text and not safe(text):
             raise ValueError("Invalid profile")
-        path = self._path(uid)
         since = (before.opted_at if before.enabled else time.time()) if enabled else 0
         record = dict(owner=uid, enabled=enabled, text=text, version=before.version + 1, opted_at=since)
-        data = settings.protect(json.dumps(record, ensure_ascii=False).encode("utf-8"))
-        self.home.mkdir(parents=True, exist_ok=True)
-        temp = None
-        try:
-            with tempfile.NamedTemporaryFile("wb", dir=self.home, delete=False) as f:
-                temp = Path(f.name)
-                f.write(data)
-            os.replace(temp, path)
-        finally:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
+        settings.replace(self._path(uid), settings.protect(json.dumps(record, ensure_ascii=False).encode("utf-8")))
 
     def revision(self, uid):
         """For an open survey, detect intervening edits without loading any profile text."""
@@ -335,7 +321,12 @@ class Store:
         return stat.st_ino, stat.st_mtime_ns
 
     def manage(self, uid, op, text=""):
-        old = self.read(uid)
+        try:
+            old = self.read(uid)
+        except (OSError, ValueError):
+            if op != "delete":
+                raise
+            old = Card()  # Deleting must work even if this PC can no longer read the note.
         if op == "view":
             status = "on" if old.enabled else "off"
             return (f"Your shared profile is **{status}** · {size(old.text)}/{LIMIT} bytes (UTF-8)\n"
