@@ -307,10 +307,13 @@ class Conversation:
             nearby_chat=()
             public_context=None
         direct = (not guest or transfer) and wanted not in available
-        intent = acting.performance(question) if direct else ""
+        plain_names = not guest and buddies.names_only(question)
+        intent = acting.performance(question) if direct and not plain_names else ""
         # Yuki's usual example is a wager. It can drown out a request to
         # actually deliver a joke, compliment or roast in this very turn.
-        if direct and six_cheer(question):
+        if plain_names:
+            style = ""
+        elif direct and six_cheer(question):
             style = ("单独的「666」通常是中文网络喝彩。顺着气氛用自己的口吻接一句很短的话，"
                      "默认用中文，尊重这位发言者自己明确指定的语言。别解释数字、编造缘由或追问。"
                      "如果刚才明确请对方给一个数值，按上下文接着答。")
@@ -318,7 +321,7 @@ class Conversation:
             style = "Use Yuki's mischievous catlike wit. Keep the payoff short and kind."
         else:
             style = acting.cue(self.voice,question,turns)+acting.vocal_direction(self.voice,question,turns)
-        prompt = (persona(self.voice, question)+"\n"+style
+        prompt = (persona(self.voice, question, plain_names=plain_names)+"\n"+style
                   +buddies.direction(available,wanted,guest=guest,transfer=transfer,plan=plan,arrival=summoned)
                   +buddies.role_hint(question)
                   +"\nCurrent time (America/Los_Angeles): "+current.isoformat(timespec="seconds"))
@@ -339,10 +342,8 @@ class Conversation:
             if guest:
                 prompt += ("\nThe member originally spoke to the inviting bot. A role they assigned to 'you' "
                            "belongs to that first bot. Follow the role your teammate offered YOU in the invitation.")
-        if not guest and buddies.names_only(question):
-            prompt += "\nGive only the requested names, comma separated. No commentary, reactions, tags or invitations."
-        line = ""
-        if self.voice == yuki.INDEX:
+        line, required = "", False
+        if self.voice == yuki.INDEX and not plain_names:
             spontaneous = (scene or {}).get("trigger") == "unanswered_60s"
             signature_call=bool((summoned or (guest and plan.target==self.voice))
                                 and buddies.role_hint(question))
@@ -373,7 +374,7 @@ class Conversation:
             else:
                 prompt += ("\nSkip teasing nicknames this turn, even if other speakers use them. "
                            "Respect the current member's boundaries and keep your warmth.")
-        else:
+        elif not plain_names:
             prompt += "\nKeep your own voice. Leave other characters' signature nicknames to them."
         if check_joke(question):
             prompt += ("\nThis is a playful fact-check joke about your preceding reply. Play along in your own voice. "
@@ -452,7 +453,10 @@ class Conversation:
             prompt += "\nIf a question like 'u agree?' lacks a clear subject, briefly ask what they mean. Never invent a topic."
         if self.voice==yuki.INDEX and line and required:
             prompt += f"\nFor this playful turn, put the exact phrase {line} once in the visible line."
-        if direct:
+        if plain_names:
+            prompt += ("\nFor this turn output only the requested names, separated by commas. "
+                       "No emoji, commentary, catchphrases, formatting, tags or invitations.")
+        elif direct:
             prompt += acting.reply_focus(question,turns,intent)
         if available and wanted is None and not guest and not plan.explicit:
             prompt += buddies.CHOICE
@@ -506,6 +510,8 @@ class Conversation:
             if (re.search(r"[a-z]",question,re.I) and not re.search(
                     r"[\u3400-\u9fff]|\b(?:translate|translation|chinese|mandarin|pinyin|hanzi|quote)\b",question,re.I)):
                 reply = acting.english_sounds(reply,self.voice)
+            if plain_names:
+                reply = buddies.format_names(reply)
             if self.inflight.get(key) is not marker:
                 return "Memory cleared."
             if guest and not transfer and (summoned or scene.get("assigned")):

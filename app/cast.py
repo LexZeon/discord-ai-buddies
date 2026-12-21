@@ -77,7 +77,9 @@ def six_cheer(text):
         _SIX_CHEER.fullmatch(unicodedata.normalize("NFKC",text.strip())))
 
 
-def persona(i, message=None):
+def persona(i, message=None, *, plain_names=False):
+    if plain_names:
+        return COMMON+f"\nYou are {EN[i]}. Omit all character flourishes for this answer."
     icons, zh, en = EMOJI_STYLES[i]
     if message is None or re.search(r"[\u3400-\u9fff]", message) or six_cheer(message):
         return (COMMON+"\n"+VOICES[i]+"\n轻松闲聊时，大多数回复自然用 1 到 3 个 emoji。"

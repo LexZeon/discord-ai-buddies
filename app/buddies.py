@@ -166,17 +166,24 @@ def pronoun_call(text):
     return bool(_PRONOUN.fullmatch(normalize_ping(text).strip(" \t!?,.，。！？~～…")))
 
 
+_UNCLEAR_LIST = re.compile(
+    r"\b(?:or|either|neither)\b|还是|或者|要么|[\x60>]"
+    r"|(?:\b(?:not|except|excluding)\b|不是|除了|排除)\s*"+_NAME,re.I)
+
+
 def shortlist(text,previous,host):
     """Resolve an explicit plural only against the same member's latest reply."""
     short=normalize_ping(text).strip(" \t!?,.，。！？~～…")
     if (not previous or not pronoun_call(short)
             or not re.search(r"\b(?:ping|tag) them\b|他们|她们|它们|这几位|那几位",short,re.I)
-            or re.search(r"\b(?:or|either|neither)\b|还是|或者|要么|[\x60>]",previous,re.I)):
+            or _UNCLEAR_LIST.search(previous)):
         return ()
     return tuple(i for i in cast.mentioned(previous) if i!=host)
 
 
 def _matches(text, *, previous=False):
+    if previous and _UNCLEAR_LIST.search(text):
+        return set()
     if not previous and (start:=_WHO.search(text)):
         # In "my tiny owl robot broke. Who should we bring in?" the owl is
         # the project, not an instruction to call Mimi.
@@ -374,9 +381,39 @@ class Plan:
         return Job.RESPOND
 
 
+_NAME_FORMAT = re.compile(
+    r"\b(?:just|only) (?:(?:(?:give|tell)(?: me)?|list|say|name) )?(?:the |their )?"
+    r"(?:(?:one|two|three|four|five|six|[1-6]) )?names?\b|\bnames? only\b"
+    r"|(?:只|仅)(?:要|说|报|列|回答|告诉我|给我?)(?:一下|出)?(?:[他她它]们?的)?"
+    r"(?:[一两二三四五六1-6]?个)?名字",re.I)
+
+
 def names_only(text):
-    return bool(re.search(r"\b(?:just|only) (?:give me |tell me |list |say |name )?(?:the |their )?names?\b"
-                          r"|\bnames? only\b|只(?:要|说|报|列|告诉我|给我)(?:一下|出|个|他们的|她的|他的)?名字",text,re.I))
+    """An explicit format request applies to this answer only."""
+    text=" ".join(unicodedata.normalize("NFKC",text).split())
+    for match in _NAME_FORMAT.finditer(text):
+        prefix=text[:match.start()]
+        if re.search(r"(?:\b(?:not|don['’]t|know|knew|said)\s+|[不别非“‘「『'\x22\x60])$",prefix,re.I):
+            continue
+        if match[0].lower().startswith("only ") and re.search(r"\b(?:my|your|his|her|their) $",prefix,re.I):
+            continue
+        if not re.match(r"[ ,]*(?:and\b|plus\b|with\b|和|与|及|并|还要)",text[match.end():],re.I):
+            return True
+    return False
+
+
+def format_names(answer):
+    """Normalize a decorated roster, never extract selections from arbitrary prose."""
+    body=re.sub(r"<a?:\w+:\d+>"," ",unicodedata.normalize("NFKC",answer))
+    # Symbols can be separators. Keep word boundaries even for joined emoji.
+    body="".join(" " if unicodedata.category(c) in ("So","Sk") or c in "\ufe0e\ufe0f\u200d"
+                 else c for c in body)
+    rest=_PERSON.sub(" ",body)
+    if re.fullmatch(r"(?:[\s,、。.!*~•&-]|\band\b|和|与|以及)*",rest,re.I):
+        picks=cast.mentioned(body)
+        if picks:
+            return ", ".join(cast.EN[i] for i in picks)
+    return answer
 
 
 def role_hint(question):
