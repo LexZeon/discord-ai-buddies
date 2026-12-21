@@ -442,6 +442,9 @@ class Squad:
         turn = self._name_turns.get((channel,mid))
         if turn:
             turn.cancelled = True
+        for (cid,_),source in self._name_turns.items():
+            if cid==channel and source.invitation_id==mid:
+                source.cancelled=True
         stamp = time.monotonic()
         if mid >= self._interrupted.get(channel, (0,))[0]:
             self._interrupted[channel] = (mid, stamp+180)
@@ -505,6 +508,12 @@ class Squad:
                 and self._forget_after.get(turn.author,(-1,))[0] < message.id
                 and _can_react_here(message))
 
+    def _invite_valid(self, message, turn):
+        """A public invitation belongs to its source, even in a busy channel."""
+        return (turn is not None and not turn.superseded and turn.claimed
+                and self._name_turns.get((message.channel.id,message.id)) is turn
+                and self._name_valid(message,turn))
+
     def _track_name(self, message, active=None, *, claimed=False):
         # The tombstone prevents delayed gateway copies from doing the work
         # twice. Once claimed it holds no message, context, or task.
@@ -519,7 +528,7 @@ class Squad:
         excerpts = await self._nearby(message)
         if not self._name_valid(message,turn):
             return None, []
-        selected = await name_call.decide(self._model.complete,message.content,
+        selected = await name_call.decide(self._model.complete,buddies.normalize_ping(message.content),
                                           candidates,turn.active,excerpts)
         return selected, excerpts
 
@@ -597,6 +606,10 @@ class Squad:
                         or self._redirects.get(cid)==mid):
                 return
             if pending is None:
+                if mid and (not last or mid>last[0]):
+                    for (ch,old),turn in self._name_turns.items():
+                        if ch==cid and old<mid and turn.author==user:
+                            turn.superseded=True
                 if last and last[1] != user:
                     self.follow.end(cid,last[1])
                     self._topics.pop(cid, None)
@@ -639,13 +652,23 @@ class Squad:
         reaction = None
         request = None
         bringing = False
+        candidates_from_reply = ()
+        prior = None
         if not dm and names and nearby.public_room(message):
-            words = target[1] if target else message.content
+            words = buddies.normalize_ping(target[1] if target else message.content)
+            if target:
+                target=(target[0],words)
             if (not followup.opted_out(words) and not followup.private_text(words)
                     and not getattr(message,"attachments",()) and not getattr(message,"stickers",())
+                    and not getattr(message,"role_mentions",()) and not getattr(message,"mention_everyone",False)
                     and brain.sanitize(words)==words.strip()):
-                request = buddies.request(words,self._last_buddy_answer(cid,user))
+                recent_answer=self._last_buddy_answer(cid,user)
+                request = buddies.request(words,recent_answer)
                 bringing = (request.summon if request else buddies.asks_for_buddy(words))
+                if request and request.summon and recent_answer:
+                    candidates_from_reply=buddies.shortlist(words,recent_answer,i)
+                    if candidates_from_reply:
+                        prior=self._topics[cid][-1].question
         if (not dm and not name_turn and names and not mentions and not getattr(message,"reference",None)
                 and not cast.called(message.content) and (request or bringing)):
             requested = request.target if request else None
@@ -657,13 +680,13 @@ class Squad:
                 if i!=owner:
                     return
                 self._redirects[cid]=mid
-                target=(i,message.content.strip())
+                target=(i,words.strip())
                 continuing=previous is not None
+                name_turn=self._track_name(message,previous,claimed=True)
                 remaining=max((brain.COOLDOWN-(time.monotonic()-t) for t,u in self._recent if u==user),default=0)
                 if remaining>0:
                     await asyncio.sleep(remaining+0.02)
-                    if (self._closing or not self._current(cid,mid,user)
-                            or (continuing and self.follow.active(cid,user,i)!=previous)):
+                    if not self._invite_valid(message,name_turn):
                         return
         if target is None and not dm and i == yuki.INDEX and yuki.preference(message.content) is not None:
             ref = getattr(getattr(message, "reference", None), "resolved", None)
@@ -805,6 +828,7 @@ class Squad:
         before = history.get(memory_key)
         card = self._card_turn(message, question, learn=reaction is None)
         available, wanted = (), None
+        invite_turn = name_turn
         actions = None
         if answer is None:
             answer = self._name_reply(voice, memory_key, question, message.author)
@@ -813,13 +837,24 @@ class Squad:
                 if not dm and names and i==voice and not no_chat and reaction is None:
                     available=self._available_peers(message,voice,question)
                     wanted=request.target if request else None
-                    if wanted==voice or (request and request.target is None):
+                    if candidates_from_reply:
+                        available=tuple(j for j in candidates_from_reply if j in available)
+                        wanted=None
+                        if not available:
+                            answer="I can’t reach those buddies in this channel right now."
+                    elif request and request.summon and wanted is None:
                         available=()
-                    if request and request.summon and wanted is None:
                         answer=buddies.clarification(question)
+                    elif wanted==voice:
+                        available=()
                     elif wanted is not None and wanted!=voice and wanted not in available:
                         answer=f"I can’t reach {cast.EN[wanted]} in this channel right now."
                         available=()
+                    if available and not invite_turn and mid:
+                        invite_turn=self._track_name(message,previous,claimed=True)
+                    if request and not request.summon and wanted in available:
+                        prior=next((t.question for t in reversed(self._topics.get(cid,())) if t.user==user
+                                    and t.voice==voice and time.monotonic()-t.when<180 and t.mid!=mid),None)
                     if answer:
                         self._voices[voice].remember_local(memory_key,question,answer)
                 if answer is None:
@@ -857,8 +892,9 @@ class Squad:
                     history.pop(memory_key, None)
                 else:
                     history[memory_key] = before
-        if not dm and ((continuing and (self.follow.active(cid,user,i)!=voice or
-                                          not self._current(cid,mid,user)))
+        may_invite=bool(available and self._invite_valid(message,invite_turn))
+        if not dm and ((continuing and not (may_invite and (request or bringing))
+                        and (self.follow.active(cid,user,i)!=voice or not self._current(cid,mid,user)))
                        or (mid and self._interrupted.get(cid,(0,))[0] == mid)):
             discard_unsent()
             return
@@ -880,35 +916,48 @@ class Squad:
             wanted=actions.peer
             if not request or request.summon:
                 bringing = bringing or actions.focus=="member"
-        if (arm and not is_brief and bringing and wanted in available
+        invite_ready=(may_invite and changed and not is_brief and not no_chat and self._has_key)
+        if candidates_from_reply and available and wanted is None:
+            # One human request gets at most one guest. Prefer the model's
+            # pick and fall back to the first live name in the confirmed list.
+            wanted=buddies.choose(answer,available)
+            if wanted is None:
+                wanted=available[0]
+        if (invite_ready and bringing and wanted in available
                 and (buddies.choose(answer,available)!=wanted or buddies.deflects(answer))):
             # Even a plain mention or a deflection must fulfill a clear summons.
             answer=buddies.call_line(voice,wanted,question)
             generated[1][-1]["content"]=buddies.plain(answer)
         peer = None
-        if arm and not is_brief:
+        if invite_ready:
             peer = (actions.peer if actions and actions.peer in available
                     else buddies.choose(answer,available,wanted))
         invitation = buddies.plain(answer)
-        if peer is not None and (self._peer_channel(peer,cid) is None
-                                 or followup.private_text(followup.assistant_excerpt(invitation))):
+        if peer is not None and followup.private_text(followup.assistant_excerpt(invitation)):
+            peer=None
+        if peer is not None and (self._peer_channel(peer,cid) is None or len(self._recent)>=30
+                                 or self._voices[peer].chat_limit(key)):
+            invitation=f"I can’t reach {cast.EN[peer]} in this channel right now."
+            generated[1][-1]["content"]=invitation
             peer=None
         allowed=discord.AllowedMentions.none()
-        prior = None
         if peer is not None:
-            self._redirects[cid]=mid
+            if self._current(cid,mid,user):
+                self._redirects[cid]=mid
             buddy_id=settings.APP_IDS[peer]
             allowed=discord.AllowedMentions(users=[discord.Object(id=buddy_id)],roles=False,
                                             everyone=False,replied_user=False)
             answer=buddies.tagged(answer,peer,buddy_id)
-            if request and not request.summon and wanted==peer:
-                prior=next((t.question for t in reversed(self._topics.get(cid,())) if t.user==user
-                            and t.voice==voice and time.monotonic()-t.when<180 and t.mid!=mid),None)
+            # Reserve the guest's quota before publishing the mention. Another
+            # member may be speaking while Discord confirms the host's post.
+            self._recent.append((time.monotonic(),user))
         elif available:
             answer=invitation
         try:
             posted=await message.reply(brain.clipped(answer, 1990), mention_author=False,
                                        allowed_mentions=allowed, suppress_embeds=True)
+            if peer is not None:
+                invite_turn.invitation_id=getattr(posted,"id",None)
             if not dm:
                 self._auto.cancel(cid,mid)
             self._save_card(card, voice)
@@ -923,7 +972,8 @@ class Squad:
             raise
         if peer is not None:
             await self._guest_reply(message,posted,voice,peer,prior or question,invitation,
-                                    requested_switch=bool(request and wanted==peer) or bringing, summoned=bringing)
+                                    turn=invite_turn, requested_switch=bool(request and wanted==peer) or bringing,
+                                    summoned=bringing and not prior)
 
     def _peer_channel(self,index,cid):
         client=self._listeners.get(index)
@@ -942,22 +992,23 @@ class Squad:
         if (not self._listeners or not nearby.public_room(message) or not self._has_key
                 or not message.channel.permissions_for(message.guild.default_role).send_messages
                 or getattr(message,"attachments",()) or getattr(message,"stickers",())
+                or getattr(message,"role_mentions",()) or getattr(message,"mention_everyone",False)
                 or buddies.declines(question) or followup.opted_out(question)
                 or followup.private_text(question) or brain.sanitize(question)!=question.strip()):
             return ()
-        return tuple(j for j in self._listeners if j!=voice and self._peer_channel(j,message.channel.id))
+        key=message.channel.id,message.author.id
+        return tuple(j for j in self._listeners if j!=voice and self._peer_channel(j,message.channel.id)
+                     and not self._voices[j].chat_limit(key))
 
-    async def _guest_reply(self,message,posted,host,peer,question,invitation,*,requested_switch=False,summoned=False):
+    async def _guest_reply(self,message,posted,host,peer,question,invitation,*,turn,requested_switch=False,summoned=False):
         """Only a confirmed human turn can invite. Never listen to bot mentions as triggers."""
         cid,user,mid=message.channel.id,message.author.id,message.id
         key=(cid,user)
         channel=self._peer_channel(peer,cid)
         def current():
-            return (not self._closing and self._current(cid,mid,user)
-                    and self.follow.active(cid,user,host)==host
-                    and self._peer_channel(peer,cid) is channel
-                    and self._forget_after.get(user,(-1,))[0]<mid)
-        if (not channel or not current() or not posted or not invitation or len(self._recent)>=30
+            return (self._invite_valid(message,turn)
+                    and self._peer_channel(peer,cid) is channel)
+        if (not channel or not current() or not posted or not invitation
                 or followup.private_text(question) or followup.opted_out(question)):
             return
         voice=self._voices[peer]
@@ -980,11 +1031,22 @@ class Squad:
             if not current():
                 return
             card=self._card_turn(message,question,learn=False)
-            self._recent.append((time.monotonic(),user))
-            reply=await voice.chat(key,question,nearby_chat=excerpts,scene=scene,
-                                   allow_zako=self._yuki.allowed(user),card=card)
+            try:
+                reply=await voice.chat(key,question,nearby_chat=excerpts,scene=scene,
+                                       allow_zako=self._yuki.allowed(user),card=card)
+            except (brain.ServiceError,asyncio.TimeoutError,OSError) as exc:
+                # No retry of a send: a failed transport might already have posted.
+                reply=brain.chat_error(exc)
+                self.notify(peer,reply)
             generated=voice.history.get(key)
-            if not generated or generated is previous or not current() or not card.current():
+            if not current() or not card.current():
+                return
+            if not generated or generated is previous:
+                # A quota race or service outage after a confirmed ping should
+                # be visible, but never create a turn of conversation or memory.
+                if reply and reply!="Memory cleared.":
+                    await channel.send(reply,reference=posted,mention_author=False,
+                                       allowed_mentions=discord.AllowedMentions.none(),suppress_embeds=True)
                 return
             if peer==yuki.INDEX and not self._yuki.allowed(user):
                 reply=yuki.render(reply,"",allowed=False)
@@ -992,7 +1054,8 @@ class Squad:
             await channel.send(brain.clipped(reply,1850),reference=posted,mention_author=False,
                                allowed_mentions=discord.AllowedMentions.none(),suppress_embeds=True)
             sent=True
-            if current() and voice.history.get(key) is generated:
+            if (current() and self._current(cid,mid,user) and self.follow.active(cid,user,host)==host
+                    and voice.history.get(key) is generated):
                 self._published(key,mid,peer,question,reply)
                 self.follow.start(cid,user,peer,peer)
         except Exception as exc:

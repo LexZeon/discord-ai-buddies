@@ -63,7 +63,8 @@ Use `--lang en` or `--lang zh` for operator messages. Switches in the desktop UI
 ## How chat works
 
 - Say a name, @mention a bot, use Discord Reply in public text chat (even with the ping off), or DM a bot as a current member. A name appearing in conversation may be sent to DeepSeek to decide if someone was addressed.
-- Follow up for three minutes without repeating the name. Say `stop` to end the conversation. A short reaction can get silence, an emoji or a sentence. A buddy can invite one other connected buddy for one response.
+- Follow up for three minutes without repeating the name. Say `stop` to end the conversation. A short reaction can get silence, an emoji or a sentence.
+- Try `Rika, pass the mic to the shy owl` in a public text channel. Rika can mention Mimi, who replies once under the invitation. If a buddy just listed several names, `@ them out` picks **one** available guest from that list. Guests cannot start a chain. Another member posting in between does not cancel a guest reply or give the guest control of that member’s conversation.
 - Chat follows the member’s language. Discord system notices are in English. The desktop panel’s local chat preview uses DeepSeek and stays out of Discord.
 - Memory starts off. DM `profile on` to opt in, `profile` to inspect, `profile add …` or `profile set …` to edit, `profile off` to pause and `profile delete` to erase and disable. `forget` clears recent conversation for that member separately.
 - Owners can use `Koko auto on` in one public channel, `Koko auto off`, `Koko auto status`, `Koko auto all` or `Koko auto reset`. With this enabled, one buddy may tag the author after 60 seconds of silence. `Koko morning on` selects a channel for an English AI digest at 8 AM Pacific while online. `Koko 开启早报` selects Chinese. `Koko morning off` disables it. `Koko brief` requests one now.

@@ -6,6 +6,7 @@ import unicodedata
 from dataclasses import dataclass
 
 import brain
+import buddies
 import cast
 import followup
 import identity
@@ -24,6 +25,8 @@ class Turn:
     task: asyncio.Task | None = None
     claimed: bool = False
     cancelled: bool = False
+    superseded: bool = False
+    invitation_id: int | None = None
 
 
 def local(text, called):
@@ -47,7 +50,7 @@ def safe(text):
     """A new name check must not broaden the scope of automatic chat processing."""
     if not isinstance(text, str) or not 0 < len(text) <= 3000:
         return False
-    plain = unicodedata.normalize("NFKC", text).strip()
+    plain = unicodedata.normalize("NFKC", buddies.normalize_ping(text)).strip()
     if (not plain or plain.startswith(("/", "!", "$", ">", chr(96), "#"))
             or re.search(r"(?m)^\s*[>\x60]|\x60{3}", plain)
             or followup.opted_out(plain) or _CONTROL.search(plain)

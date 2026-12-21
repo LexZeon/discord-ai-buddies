@@ -43,7 +43,7 @@ _NAME_ONLY = re.compile(
     r"(?P<cn>"+_NAME+r") *(?:来|也|出来)?(?:回复|回答|说|讲|接话|接着说|接下一句|接下一轮|接|聊|说两句|说说|怎么看|的意见)?"
     r"(?:我|一下|这个|吧|呢|呗|好吗|好不好|可以吗|行吗|呀|啊|嘛|吗)*[呀啊]?)",re.I)
 _STOP = re.compile(
-    r"\b(?:don['’]?t|do not|never|no|stop) (?:mention|tag|ping|invite|call|bring|summon|get|handoff|other bots?)"
+    r"\b(?:don['’]?t|do not|never|no|stop) (?:mention|tag|ping|invite|call|bring|summon|get|handoff|hand|pass|give|other bots?)"
     r"|(?:只要你|你自己回答|不要|不用|禁止|不许|不准|不想叫|只问你|只想听你)"
     r"|(?<![特区分性级])别(?!人|的)(?:把|再|去|帮我|给我|替我|@|叫|请|问|喊|邀请|提及|拉|找|让|召唤|带|麻烦|打扰|接话|转给)",re.I)
 _DEFLECT = re.compile(
@@ -74,29 +74,65 @@ _CLUES = {
     "Mimi": r"害羞|胆小|小声犹豫|猫头鹰|\b(?:owl|shy|timid|wu+|e{4,}|en{3,})\b",
     "Zeno": r"高冷|外冷内热|猞猁|银发|\b(?:lynx|aloof|stoic|mm+)\b",
     "Niko": r"金毛|阳光搞怪|解说员|香蕉麦克风|\b(?:retriever|sportscaster|commentator|whoa)\b",
-    "Yuki": _ZAKO.pattern+r"|黑粉猫|猫耳|小猫(?!头鹰)|小恶魔|爱捉弄|喜欢捉弄|草莓糖|\b(?:cat|trickster|prankster)\b",
+    "Yuki": _ZAKO.pattern+r"|黑粉猫|猫耳|小猫(?!头鹰)|小恶魔|(?:爱|喜欢|会|能)捉弄|草莓糖|\b(?:cat|trickster|prankster|teaser|teases|teasing)\b",
 }
 _TRAITS = {cast.EN.index(name):re.compile(pattern,re.I) for name,pattern in _CLUES.items()}
 _WOW = re.compile(r"哇|(?<![a-z])wow(?![a-z])", re.I)
+_MIC = re.compile(
+    r"\b(?:hand|pass|give|throw|turn) (?:over )?(?:the |your |this )?(?:mic|microphone|floor|spotlight) (?:over )?to "
+    r"|(?:把|将)?(?:麦克风|麦|话筒|发言权)(?:交|传|递|留|转)?给",re.I)
 _SUMMON = re.compile(
     r"(?:叫|喊|请|让|拉|找|带|邀)(?:[^\n,，。!?！？]{0,36}?)(?:出来|过来|进来|来一下|来聊聊|来打个招呼|来帮忙|来接话|来回答)"
     r"|(?:召唤|召喚)(?:一下)?\S"
     r"|(?:叫|请|让)(?:他|她|它|ta|那位|这个|这位)(?:来|说两句|接话|打个招呼|回应|回复)"
     r"|\b(?:summon|invite|ping|tag|call in|bring in|get me) (?:the |that |whoever |the one |her\b|him\b|them\b)"
+    r"|\b(?:call|bring) (?:him|her|them) out\b"
+    r"|(?:叫|请|喊|拉|带)(?:他们|她们|它们|这几位|那几位)(?:来|接话|回复)"
     r"|\b(?:summon|invite|ping|tag|call in|bring in) "+_NAME+r"\b"
     r"|\b(?:bring|call|get|send|let|invite|ask|have) [^,.!?\n]{1,56}? "
     r"(?:in|here|over|out here|to join|to come|to say hi|join us|say hi|chime in)\b", re.I)
 _PRONOUN = re.compile(
     r"(?:(?:那就|那|再|快|可以|能不能|请|帮我|麻烦|你|把|就|呢|好|去|[, ]){0,9})"
-    r"(?:(?:叫|请|让|喊|找|拉|带|召唤|邀请|把)?\s*(?:他|她|它|ta|那位|这位|那个|这个)\s*"
+    r"(?:(?:叫|请|让|喊|找|拉|带|召唤|邀请|把)?\s*(?:他|她|它|ta|那位|这位|那个|这个|他们|她们|它们|这几位|那几位)\s*"
     r"(?:叫|喊|请|找|拉|带)?(?:出来|来|过来|进来|来一下|说两句|来打个招呼|打个招呼|接话|回复|回应)?)"
     r"(?:一下|吧|啊|呀|呗|嘛|好吗|可以吗|行吗|快点)*"
     r"|(?:(?:ok(?:ay)?|so|then|please|could you|can you|would you)[ ,]+){0,4}"
     r"(?:bring|call|let|invite|ping|summon|tag|get|ask|have) (?:in )?(?:them|her|him|that one)"
-    r"(?: in| here| over| out here| to join| to say hi| say hi| chime in| join us| please| now)*",re.I)
+    r"(?: in| here| over| out here| out| to join| to say hi| say hi| chime in| join us| please| now)*",re.I)
 _REPORTED = re.compile(
     r"^(?:[>/'“「\x60\"]|如果|假如|假设)|[\n\x60]|(?:翻译|复述|举例|示例|怎么说|有人说|(?<![叫请让])[他她]说|原话)"
     r"|\b(?:said|asked me to|translate|quote|example|hypothetically|what if|how do i say|do not|don't|don’t)\b",re.I)
+
+
+_SYMBOL = re.compile(
+    r"(?:(?:please|pls|can you|could you|would you|can u|could u)[ ,]+)?"
+    r"@\s*(?P<en>them|him|her)(?: out| in| here)?(?: please| pls)?"
+    r"|(?:请|帮我|麻烦|能不能|可以)*\s*@\s*(?P<zh>他们|她们|它们|他|她|它|这几位|那几位)"
+    r"(?:一下|出来|过来|吧|吗)*",re.I)
+
+
+def normalize_ping(text):
+    """Interpret a standalone @ verb. Never strip an address or a Discord tag."""
+    if len(text)>120 or not re.search(r"[@＠]",text) or "\n" in text or "\r" in text:
+        return text
+    cleaned=unicodedata.normalize("NFKC",text).strip(" \t.!?,~")
+    called=cast.called(cleaned)
+    part=called[1] if called else cleaned
+    hit=_SYMBOL.fullmatch(part)
+    if not hit:
+        return text
+    verb=("ping "+hit["en"].lower()) if hit["en"] else ("叫"+hit["zh"]+"出来")
+    return (cast.EN[called[0]]+", " if called else "")+verb
+
+
+def shortlist(text,previous,host):
+    """Only an explicit plural tag may choose one guest from an earlier list."""
+    short=normalize_ping(text).strip(" \t!?,.，。！？~～…")
+    if (not previous or not _PRONOUN.fullmatch(short)
+            or not re.search(r"\b(?:ping|tag) them\b|他们|她们|它们|这几位|那几位",short,re.I)
+            or re.search(r"\b(?:or|either|neither)\b|还是|或者|要么|[\x60>]",previous,re.I)):
+        return ()
+    return tuple(i for i in cast.mentioned(previous) if i!=host)
 
 
 def _matches(text, *, previous=False):
@@ -119,6 +155,7 @@ def request(text, previous=""):
     """Resolve a direct speaker switch or a short, explicit summons."""
     if not text or len(text)>180 or _STOP.search(text):
         return None
+    text=normalize_ping(text)
     short = re.sub(r"^[\s\u2600-\u27bf\U0001f000-\U0001faff\ufe0f\u200d]+","",
                    unicodedata.normalize("NFKC",text)).strip(" !?,.，。！？~～…🙏😭")
     if _REPORTED.search(short):
@@ -133,6 +170,14 @@ def request(text, previous=""):
     match = _NAME_ONLY.fullmatch(short)
     if match:
         return Request(_NAMES[(match["en"] or match["cn"]).casefold()],False)
+    if mic:=_MIC.search(short):
+        subject=short[mic.end():]
+        possible=_matches(subject)
+        if re.fullmatch(r"him|her|them|他|她|它|ta",subject,re.I):
+            possible=_matches(previous,previous=True)
+        elif not possible:
+            return None  # Unfamiliar descriptions go to the model.
+        return Request(next(iter(possible)) if len(possible)==1 else None,True)
     return None
 
 
@@ -148,8 +193,9 @@ def names(index, text):
 
 def asks_for_buddy(text):
     """Even when a clue needs judgment, let the current speaker decide now."""
+    text=normalize_ping(text or "")
     return bool(text and len(text)<=180 and not _STOP.search(text) and not _REPORTED.search(text)
-                and _SUMMON.search(text))
+                and (_SUMMON.search(text) or _MIC.search(text)))
 
 
 def role_hint(question):
@@ -184,7 +230,8 @@ def call_line(voice, target, question):
 
 
 def declines(text):
-    return bool(_STOP.search(text) or _CALL.search(text) or (_REPORTED.search(text) and _SUMMON.search(text)))
+    return bool(_STOP.search(text) or _CALL.search(text)
+                or (_REPORTED.search(text) and (_SUMMON.search(text) or _MIC.search(text))))
 
 
 def deflects(answer):
@@ -223,7 +270,7 @@ _DIRECT_CALL = re.compile(
     r"(?:^|[。！？!?;\n.])\s*(?:hey[ ,]+)?("+_NAME+r")[,，、!！]\s*"
     r"(?:你(?:觉得|来|看|呢|说|怎么|有|能)|要不要|快来|来一|轮到你|接住|接棒|上吧|帮我|有请|"
     r"(?:can you|could you|would you|want to|wanna|what do you|how would you|your turn|you in|"
-    r"give us|chime in|take it away|care to|you're up|you’re up|any ideas|thoughts)\b)",re.I)
+    r"give us|chime in|come (?:show|join|help|say)|take it away|care to|you're up|you’re up|any ideas|thoughts)\b)",re.I)
 
 
 def render_invitation(text, available=(), wanted=None, *, peer=None, asked=False):

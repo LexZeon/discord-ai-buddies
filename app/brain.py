@@ -231,9 +231,20 @@ class Conversation:
                 return None
         return reply
 
+    def chat_limit(self,key):
+        """Inspect the same per-character budget before promising a guest reply."""
+        self.purge()
+        date=now().date()
+        if date!=self.day:
+            self.day,self.daily=date,0
+        if self.daily>=200:
+            return "I’ve reached today’s chat limit. Please try again tomorrow."
+        if (key in self.inflight or key[1] in self.last or len(self.inflight)>=4 or len(self.recent)>=16):
+            return "Please give me a moment before trying again."
+        return None
+
     async def chat(self, key, message, brief="", public_context=None, nearby_chat=None, scene=None,
                    allow_zako=True, card=None, available=(), wanted=None, actions=None, reaction=None):
-        self.purge()
         question = sanitize(message)
         if not question:
             question = "你好呀！"
@@ -241,15 +252,10 @@ class Conversation:
             return "I didn’t send this to the AI service. Please remove any secrets and try again."
         if len(question)>3000:
             return "Please keep your message to 3,000 characters or fewer."
+        if delay:=self.chat_limit(key):
+            return delay
         stamp = self.clock()
         current = now()
-        date = current.date()
-        if date != self.day:
-            self.day, self.daily = date, 0
-        if (key in self.inflight or key[1] in self.last or len(self.inflight)>=4
-                or len(self.recent)>=16 or self.daily>=200):
-            return ("I’ve reached today’s chat limit. Please try again tomorrow." if self.daily>=200
-                    else "Please give me a moment before trying again.")
         self.recent.append(stamp)
         self.last[key[1]] = stamp
         self.daily += 1
