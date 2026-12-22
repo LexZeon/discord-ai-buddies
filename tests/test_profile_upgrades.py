@@ -28,6 +28,30 @@ class Extraction(unittest.TestCase):
         self.assertEqual(profiles.update(note,"I love papaya! I enjoy robots."),note)
         self.assertEqual(profiles.update("I prefer long responses","I prefer short answers."),"I prefer short answers")
 
+    def test_a_statement_before_a_question_is_offered_for_review_only(self):
+        for text,fact in (("I love chess, any tips?","I love chess"),("I just tried boba, have you had it?","I just tried boba"),
+                          ("my favorite game is hades, what's yours?","my favorite game is hades"),
+                          ("i'm learning rust rn, how do i start?","i'm learning rust rn"),("I play guitar, you?","I play guitar"),
+                          ("我喜欢下棋，你呢？","我喜欢下棋"),("我最近在做一个地图，你觉得怎么样？","我最近在做一个地图"),
+                          ("我在学日语，要不要一起？","我在学日语")):
+            self.assertEqual(list(profiles._candidates(text,semantic=True)),[(fact,True)],text)
+            self.assertEqual(profiles.update("old",text),"old",text)  # never on the wording alone
+            self.assertEqual(profiles.semantic_update("old",text,(fact,)),"old；"+fact,text)
+            self.assertEqual(profiles.semantic_update("old",text,()),"old",text)
+        for text in ("I love chess, right?","I love chess, don't I?","I love chess, no?","I love chess, is that right?",
+                     "I love chess, or go?","I love chess or go, which one?","I love chess, Koko?","I love chess, you know?",
+                     "Do you think I love chess, or not?","If I love chess, any tips?","I love him, any tips?",
+                     "I'm tired, any tips?","Don't save this, I love chess, any tips?","I use a@example.net, any tips?",
+                     "我喜欢下棋，对吗？","我喜欢下棋，是吧？","我喜欢下棋，好不好？","我喜欢下棋，还是围棋？","我喜欢下棋，记得吗？",
+                     "我喜欢你，你呢？","你觉得我喜欢下棋，还是围棋？"):
+            self.assertEqual(list(profiles._candidates(text,semantic=True)),[],text)
+
+    def test_a_pronoun_inside_a_word_is_not_a_person(self):
+        for text in ("我最近在学吉他","我喜欢吃其他口味的冰淇淋","我喜欢喝维他奶","我喜欢弹吉他"):
+            self.assertEqual(profiles.extract(text),text)
+        for text in ("我喜欢他","我喜欢其他人","他喜欢吉他","他说我喜欢吉他","他们说我喜欢画画","我朋友喜欢吉他"):
+            self.assertEqual(profiles.extract(text),"",text)
+
     def test_nomination_can_only_select_an_entire_current_clause(self):
         for source in ("Bouldering is my favorite weekend activity", "I'm hooked on pottery",
                        "I spend my free time making origami", "攀岩是我的最爱"):
@@ -120,6 +144,25 @@ class LiveRoute(unittest.IsolatedAsyncioTestCase):
         for content in ("profile add I like tea","Niko profile append I use Python","追加档案 画画"):
             self.assertTrue(profiles.is_control(content),content)
             self.assertFalse(unanswered.eligible_text(content),content)
+
+    async def test_a_statement_with_a_question_is_saved_only_when_the_model_picks_it(self):
+        await self.deliver("profile on",dm=0)
+        for choice,saved in (("NONE",""),("I love chess","I love chess")):
+            self.complete.return_value="Control the center first.\n[[PROFILE_NOTE]] "+choice
+            self.assertEqual(await self.deliver("Koko, I love chess, any tips?"),"Control the center first.")
+            self.assertEqual(self.squad._profiles.read(101).text,saved)
+
+    async def test_an_empty_profile_says_how_it_fills_up(self):
+        off=await self.deliver("profile",dm=0)
+        self.assertIn("(empty)",off)
+        self.assertNotIn("Nothing saved yet",off)
+        self.assertIn("what you tell an AI Buddy in public chat",await self.deliver("profile on",dm=0))
+        empty=await self.deliver("profile",dm=0)
+        self.assertIn("Nothing saved yet",empty)
+        self.assertIn("**profile add",empty)
+        self.assertLess(len(empty),2000)
+        await self.deliver("profile add I like tea",dm=0)
+        self.assertNotIn("Nothing saved yet",await self.deliver("profile",dm=0))
 
     async def test_same_turn_brief_carries_across_voices_and_stops_on_pause(self):
         await self.deliver("profile on",dm=0)

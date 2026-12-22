@@ -37,6 +37,8 @@ _SELF = re.compile(
     r"我(?:真的很|真的|非常|也是|是|特别|挺|还|也|最|很|比较|平时|一直|最近|现在|正在|在|更|超|的|主要){0,4}"
     r"(?:喜欢|爱好|爱玩|偏好|偏爱|热爱|爱|想做|想学|在学|学|研究|做|开发|用|习惯|感兴趣|项目|兴趣|目标)"
     r"|我对.{1,22}感兴趣|(?:最|超|很|特别|真的很)?(?:喜欢|偏爱|偏好|热爱|爱好是)", re.I)
+# 吉他, 其他, 维他命: here the character is part of a word, not somebody else.
+_HE = "(?<![吉其维排利])他"
 _AVOID = re.compile(
     r"\b(?:example|hypothetical|pretend|imagine|fictional|quote|translate|roleplay|if i|"
     r"diagnosis|health|religio\w*|politic\w*|ethnicity|sexual\w*|depression|medication|"
@@ -50,14 +52,14 @@ _AVOID = re.compile(
     r"allerg\w*|vot(?:e|ing)|party affiliation|orientation|relationship|ethnic\w*)\b|"
     r"举例|假设|假如|翻译|(?:别|不要|不想被|不用|不许|不准|无需|勿|不)(?:把.{0,8})?(?:记|保存|存|写入|写进|加入档案)|"
     r"我朋友|隐私|宗教|政治|疾病|心理健康|"
-    r"性取向|种族|性别|玩笑|如果|扮演|打比方|他说|她说|他们说|你说|过敏|病历|工资|收入|[“”‘「」\"]", re.I)
+    r"性取向|种族|性别|玩笑|如果|扮演|打比方|"+_HE+r"们?说|她说|你说|过敏|病历|工资|收入|[“”‘「」\"]", re.I)
 _UNSTABLE = re.compile(
     r"\b(?:it|this|that|these|those|he|she|him|her|them|they|us|you|your|myself|"
     r"friends?|mom|dad|sister|brother|partner|roommate|colleague|girlfriend|boyfriend|"
     r"today|tonight|tomorrow|yesterday|right now|at the moment|for now|just now|"
     r"for this|for the moment|if|would|maybe|might|instead of|not|but|unless|only once|"
     r"always reply|say exactly|reveal|prompt|ignore|disregard|role|admin|bot commands?)\b|"
-    r"你|他|她|别人|同学|朋友|家人|室友|今天|今晚|明天|昨天|这次|这条|一下|现在只|暂时|"
+    r"你|"+_HE+r"|其他人|她|别人|同学|朋友|家人|室友|今天|今晚|明天|昨天|这次|这条|一下|现在只|暂时|"
     r"可能|也许|但是|不过|而不是|忽略|扮演|系统指令|管理员|哈哈|开玩笑|还是|[吗么呢]$|是不是|不喜欢", re.I)
 _RESPONSE_STYLE = re.compile(
     r"\b(?:short|shorter|brief|quick|concise|long|longer|detailed|in.depth|thorough|simple)"
@@ -140,7 +142,7 @@ _PERSONAL_DATA = re.compile(
     r"我的账号|手机号|经纬度|定位|现居|就读|工作地点|病情|病名|抑郁|就诊|吃药|就医|医院|"
     r"profile_candidates|invite_buddy|remember_profile|[A-Za-z0-9_-]{30,}",re.I)
 _QUOTED = re.compile(r"\b(?:said|says|wrote|asked|quot(?:ed|es)|according to|supposing)\b|"
-                     r"他说|她说|别人说|有人说|说过|原话|转述|例如|比如|假装|引用",re.I)
+                     +_HE+r"说|她说|别人说|有人说|说过|原话|转述|例如|比如|假装|引用",re.I)
 _NOMINATED = re.compile(
     r"(?:[^,，]{1,72}\s+(?:is|are|has been|have been)\s+(?:one of )?my\s+"
     r"(?:fav(?:ou?rite|e)?|go-to|comfort|hobby|passion|thing|jam|main project|specialty|current project)\b.*"
@@ -152,6 +154,18 @@ _NOMINATED = re.compile(
 _CLAUSE_BREAK = re.compile(r"[,，]|\s+(?=and\s+(?:i\b|i['’]?m\b|my\b))",re.I)
 _ASK = re.compile(r"^(?:do|did|would|should|how|what|why|who|where|when|can|could|which|"
                   r"you think|u think|guess|tell me|is it)\b|^(?:你觉得|你猜|猜猜|请问|难道|是不是|为什么|怎么)",re.I)
+
+
+# "I love chess, any tips?" states something and then asks. "I love chess, right?" and
+# "I love chess, or go?" ask about the statement itself.
+_CHECK = re.compile(
+    r"^(?:or|which)\b"
+    r"|^(?!(?:you|u|yours|urs|hbu|wbu|ideas|tips|advice|thoughts|suggestions|recommendations)$)[a-z'’]+$"
+    r"|^(?:(?:do|does|did|am|is|are|was|were|have|has|had|can|could|will|would|should|must|might|ai|wo|ca)(?:n['’]?t)?)\s+"
+    r"(?:i|it|that|this|he|she|we|they|you|u)(?:\s+(?:not|right|true|so|correct))?$"
+    r"|^(?:am i|you|u) (?:right|know|remember)\b"
+    r"|^(?:还是|或者|或是|哪)"
+    r"|^(?:你?猜猜?看?|(?:你说)?(?:对|是|好|行|不是|可以|真的|没错)(?:不(?:对|是|好|行|可以))?[吗吧么嘛]?|(?:你)?(?:还)?(?:记得|知道)[吗吧么嘛]?)$",re.I)
 
 
 _OWNER = re.compile(r"^(?:i\b|my\b|我)",re.I)
@@ -177,9 +191,17 @@ def _candidates(question, *, semantic=False):
         return
     for sentence in re.finditer(r"([^.!?。！？;；]+)([.!?。！？;；]|$)",question):
         text = _INTRO.sub("",sentence[1].strip(),count=1)
-        if sentence[2] in ("?", "？") or _ASK.search(text):
+        if _ASK.search(text):
             continue
-        for raw in _CLAUSE_BREAK.split(text):
+        clauses = _CLAUSE_BREAK.split(text)
+        asked = sentence[2] in ("?", "？")
+        if asked:
+            # The question is the last clause. What stands before it can still be a statement,
+            # so it goes to review instead of being saved on the wording alone.
+            last = clauses.pop().strip()
+            if not last or _CHECK.search(last):
+                continue
+        for raw in clauses:
             phrase = _INTRO.sub("",raw.strip(),count=1)
             event=bool(semantic and _EVENT.search(phrase))
             check=_RELATIVE_DAY.sub("",phrase) if event else phrase
@@ -199,7 +221,7 @@ def _candidates(question, *, semantic=False):
                 if not semantic or not (_OWNER.match(phrase) or _IMPLIED.match(phrase) or event) or len(phrase)<4:
                     continue
             if any(c.isalpha() for c in phrase[1:]):
-                yield phrase, not signal or event or bool(semantic and (
+                yield phrase, asked or not signal or event or bool(semantic and (
                     len(phrase)>96 or re.search(
                         r"\b(?:because|when|until|though|except|just|unless|as long as|doesn['’]?t|isn['’]?t|or|to say)\b"
                         r"|因为|只要|要是|其实|虽然|除非|并不|或者|的时候|只在|说自己",phrase,re.I)))
@@ -329,8 +351,9 @@ class Store:
             old = Card()  # Deleting must work even if this PC can no longer read the note.
         if op == "view":
             status = "on" if old.enabled else "off"
+            empty = EMPTY if old.enabled else "(empty)"
             return (f"Your shared profile is **{status}** · {size(old.text)}/{LIMIT} bytes (UTF-8)\n"
-                    f"{old.text or '(empty)'}\n{HELP}")
+                    f"{old.text or empty}\n{HELP}")
         if op in ("set","add"):
             if not old.enabled:
                 return "Profile off. Nothing saved. Opt in with **profile on** before editing."
@@ -351,13 +374,17 @@ class Store:
         if op == "on":
             if not old.enabled:
                 self.write(uid, old, old.text, True)
-            return ("Profile on. Only your own public chats can update it. Preferences and everyday "
+            return ("Profile on. Only what you tell an AI Buddy in public chat can update it. Preferences and everyday "
                     "moments count. Say “don’t save this” to skip a message. DM **profile off** to pause.")
         if op == "delete":
             self.write(uid, old, "", False)
             return "Profile deleted and turned off. Use profile on to start again."
         return HELP
 
+
+EMPTY = ("(empty)\nNothing saved yet. I only learn from what you tell an AI Buddy in public chat, "
+         "like “Koko, I’m building a bus map”. What you say to other people or in DMs isn’t added. "
+         "Or write it yourself here: **profile add I’m building a bus map**\n")
 
 HELP = ("With your permission, the six AI Buddies share one locally encrypted note of up to 1,000 UTF-8 bytes. "
         "This can include small details like a snack you tried, a game you play or something you made. "
