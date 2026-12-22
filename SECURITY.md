@@ -23,9 +23,10 @@ A user’s profile defaults to off. Only the triggering person’s enabled profi
 
 - Windows uses the signed-in account’s [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) to protect saved credentials and profile contents. On macOS and Linux, [Fernet](https://cryptography.io/en/latest/fernet/) uses a local key in the private data directory. Keep the directory owner-only (0700) and key owner-only (0600).
 - Anyone with effective access to the running user’s account, process or both the local key and its data can potentially recover sensitive information. Protect backups, OS accounts, process environments and recordings. Keep `BUDDIES_HOME` outside any checkout, synced folder or shared volume.
+- With a welcome or roles channel, `member-log.json` records when members join, get past Discord’s join questions and leave. It holds account IDs and times only, includes members who are invisible to the bots and expires after 180 days. Only the server owner can read it, by DM. It never goes to the model. Tell members about it. To clear it, stop the app and delete the file.
 - Never give an agent a live key in chat. Use the local masked form or a host-managed secret store. Never let a troubleshooting session capture developer-portal tokens, a profile, private message logs or a whole environment dump.
 
-密钥和档案内容有本机加密保护，但状态文件、频道配置和部分 ID 仍需通过操作系统权限保护。不要把配置目录、角色映射、群聊截图、消息导出、运行日志或开发用临时目录上传。加密文件和本机加密密钥也不应进入仓库。
+密钥和档案内容有本机加密保护，但状态文件、频道配置、成员进出记录和部分 ID 仍需通过操作系统权限保护。不要把配置目录、角色映射、群聊截图、消息导出、运行日志或开发用临时目录上传。加密文件和本机加密密钥也不应进入仓库。
 
 ## Before publishing · 提交前检查
 

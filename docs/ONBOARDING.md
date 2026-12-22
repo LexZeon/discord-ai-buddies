@@ -56,13 +56,17 @@ Keep the descriptions short. Discord cuts longer ones, and the end is usually th
 
 ## How Koko adapts · Koko 会怎么配合
 
+The public greeting and Koko’s welcome DM wait until the newcomer has answered and can talk. Koko checks every few seconds at first, then less often, for up to a day. Someone who leaves at the question gets no welcome.
+
 When a member joins, Koko reads the Onboarding settings. If a required pre-join question covers both roles, the welcome DM says “your answer when you joined” instead of calling the newcomer invisible. **Save** does not touch the two roles unless the member picks again. All other questions stay in the form.
 
 If Onboarding is off, the question is optional, one role is missing or Discord doesn’t answer within five seconds, Koko uses the normal form. No extra permission is needed. Someone with both roles counts as invisible and gets asked again once.
 
+新人答完、能发言之后，公开欢迎和 Koko 的私信才会发出。没答完就离开的人不会收到欢迎。群主可以私信 Koko `member log` 查看谁在这一步离开，见[群功能手册](SERVER.md)。
+
 ## Check and undo · 检查和撤销
 
-1. Ask the owner to join with a second account, or to watch the next newcomer. Check that the answer gives the right role and that all public channels appear.
+1. Ask the owner to join with a second account, or to watch the next newcomer. Check that the answer gives the right role, that all public channels appear and that the welcome comes after the answer.
 2. Call a buddy from an account that chose **AI Buddies can’t see me**. Nothing should happen.
 3. To undo the question, turn Onboarding off. Existing roles stay.
 4. To undo everything, turn off Community. Check notifications and the @everyone permissions afterwards.

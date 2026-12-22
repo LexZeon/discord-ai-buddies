@@ -10,6 +10,7 @@ import buddies
 import cast
 import followup
 import identity
+import member_log
 import morning
 import profiles
 import quiet_channels
@@ -36,6 +37,7 @@ def local(text, called):
     return (profiles.is_control(text) or yuki.is_setting(text)
             or (called and (identity.intent(question) or followup.stops(question)
                             or command in morning.COMMANDS or command in quiet_channels.COMMANDS
+                            or command in member_log.COMMANDS
                             or command in ("help","帮助","forget","清空","brief","早报",
                                            "roles","身份","问卷","setup roles"))))
 

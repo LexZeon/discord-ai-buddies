@@ -231,7 +231,7 @@ class CardDispatch(unittest.IsolatedAsyncioTestCase):
             self.squad._profiles.manage(uid,"on")
         self.squad._profiles.manage(202,"set","I like hidden red balloons")
         self.prior = [NS(channel=self.channel,guild=self.guild,author=NS(id=202,bot=False,display_name="Kai"),
-                         webhook_id=None,id=82,created_at=discord.utils.utcnow(),content="I enjoy climbing")]
+                         webhook_id=None,id=82,created_at=self.event_time,content="I enjoy climbing")]
         self.complete.return_value = "I’ll keep it short."
         await self.deliver("Koko, I prefer short replies.")
         self.assertNotIn("hidden red balloons",str(self.complete.await_args))

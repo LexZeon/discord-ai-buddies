@@ -121,7 +121,7 @@ class LiveRoute(unittest.IsolatedAsyncioTestCase):
     async def test_model_only_selects_own_words_not_nearby_speakers(self):
         await self.deliver("profile on",dm=0)
         self.prior=[NS(channel=self.channel,guild=self.guild,author=NS(id=202,bot=False,display_name="Lee"),
-                       webhook_id=None,id=82,created_at=discord.utils.utcnow(),content="Chess is my favorite game")]
+                       webhook_id=None,id=82,created_at=self.event_time,content="Chess is my favorite game")]
         self.complete.return_value="Have fun!\n[[PROFILE_NOTE]] Chess is my favorite game"
         self.assertEqual(await self.deliver("Koko, climbing is my favorite hobby."),"Have fun!")
         self.assertIn("Chess is my favorite game",str(self.complete.await_args))

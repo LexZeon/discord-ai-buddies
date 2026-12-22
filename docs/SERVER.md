@@ -10,7 +10,7 @@ Give the bots access to a dedicated test channel first. Restrict channel access 
 
 | Optional setting | What happens when enabled | Required scope |
 | --- | --- | --- |
-| Welcome channel / 欢迎频道 | One online buddy may greet each new human account. Greetings use local templates. | Koko, Server Members Intent and a text channel where bots can speak. |
+| Welcome channel / 欢迎频道 | One online buddy may greet each new human account once it can talk. Greetings use local templates. | Koko, Server Members Intent and a text channel where bots can speak. |
 | Roles channel / 身份组频道 | Koko prepares up to 18 badges, two visibility roles, one button panel and reaction boards on connection. Eligible new members can receive a private skippable survey. Members are invisible to the bots until they opt in. 成员默认对机器人隐形。 | Koko, Manage Roles, Add Reactions, Embed Links, read history and send permissions. |
 | Auto-reply channel / 一分钟接话 | An eligible unanswered message may be processed after 60 seconds. One buddy can tag the author. | Message Content and an ordinary writable text channel. |
 | Digest / 早报 | Koko publishes one brief at 8 AM Pacific during the 8 o’clock hour when online. | Owner command in an ordinary server text channel where Koko can post. |
@@ -33,6 +33,7 @@ Send these as plain text to Koko in the intended server text channel after getti
 | `Koko morning status` / `Koko 早报状态` | Check the schedule · 检查早报设置 |
 | `Koko morning off` / `Koko 关闭早报` | Disable the daily post · 关闭自动发布 |
 | `Koko setup roles` | Retry badge provisioning in the configured channel · 排除冲突后重新准备领牌区 |
+| `Koko member log` | By DM only. The last ten people who joined or left · 只能私信，查看最近十位进出的成员 |
 
 ## Optional badges · 自愿身份组
 

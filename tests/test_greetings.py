@@ -1,6 +1,8 @@
 """Offline club join dispatch. No API connections or real Discord sends."""
 import asyncio
 from datetime import timedelta
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -16,6 +18,9 @@ import settings
 
 class Greetings(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.enterContext(patch.object(settings, "HOME", Path(home.name)))
         self.squad = service.Squad(Mock())
         self.squad._has_key = False
         self.greet = self.squad._greeter
@@ -23,7 +28,8 @@ class Greetings(unittest.IsolatedAsyncioTestCase):
         self.channels = []
         for i, uid in enumerate(settings.APP_IDS):
             bot = NS(id=uid, bot=True)
-            guild = NS(id=settings.GUILD_ID, me=bot, default_role=object())
+            guild = NS(id=settings.GUILD_ID, me=bot, default_role=object(),
+                       onboarding=AsyncMock(return_value=NS(enabled=False, prompts=[])))
             channel = Mock(spec=discord.TextChannel, id=settings.GENERAL_CHANNEL_ID,
                            type=discord.ChannelType.text, guild=guild, send=AsyncMock())
             channel.permissions_for.return_value = discord.Permissions(

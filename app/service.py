@@ -18,6 +18,7 @@ import chat_tools
 import digest
 import greetings
 import identity
+import member_log
 import morning
 import name_call
 import profiles
@@ -150,6 +151,7 @@ class Squad:
         self._listeners = {}
         self._redirects = {}  # Same human event may arrive via six clients.
         self._greeter = greetings.Greeter(_can_reply)
+        self._member_log = member_log.Log()
         self._yuki = yuki.Preferences()
         self._profiles = profiles.Store()
         self._sight = visibility.Sight(self._withdraw)
@@ -270,6 +272,8 @@ class Squad:
                 self._dedicated.discard(i)
                 self._listeners.pop(i, None)
                 self._greeter.clients.pop(i, None)
+                if i == 0:
+                    self._greeter.watching = False
             if self._closing:
                 return
             # discord.py resumes a running gateway. This path covers transient
@@ -361,6 +365,10 @@ class Squad:
                         mode += " · 检查添加反应权限"
                 if not self._sight.ready(guild) and not await self._sight.prepare(guild):
                     mode += " · 检查可见身份组"
+            if i == 0:
+                self._greeter.watching = members
+                if members:
+                    track(catch_up(client.get_guild(settings.GUILD_ID)))
             ready_status = f"在线 · {mode}" + ("" if self._has_key else " · 缺少密钥")
             self.notify(i, ready_status)
 
@@ -384,26 +392,81 @@ class Squad:
         async def on_raw_reaction_remove(event):
             await reaction(event, False)
 
-        @client.event
-        async def on_member_join(member):
-            if (self._closing or i != 0 or client is not self._welcome.client
-                    or not client.user or client.user.id != settings.APP_IDS[0]
-                    or not self._greeter.first_join(member)):
-                return
-            task = asyncio.current_task()
+        def track(work):
+            task = asyncio.create_task(work)
             self._handlers.add(task)
+            task.add_done_callback(self._handlers.discard)
+
+        def alive():
+            return bool(not self._closing and i == 0 and client is self._welcome.client
+                        and client.user and client.user.id == settings.APP_IDS[0])
+
+        def record(event, uid, when, **more):
+            if not (settings.GENERAL_CHANNEL_ID or settings.ROLES_CHANNEL_ID):
+                return  # No join features, so there is nothing to keep.
             try:
+                getattr(self._member_log, event)(uid, when, **more)
+            except OSError:
+                self.notify(i, "成员进出记录没有保存，请检查磁盘空间")
+
+        async def welcome_in(member, since):
+            """Greet a newcomer once they are past Discord's own questions and can talk."""
+            door = self._greeter.open(member.id, alive)
+            try:
+                inside = await self._greeter.wait(door, member, since)
+                if inside is None:
+                    return
+                record("entered", inside.id, time.time())
+
                 # A closed DM or a missing badge permission must not block the greeting.
                 async def picker():
-                    if settings.ROLES_CHANNEL_ID and self._welcome.ready(member.guild):
-                        await self._welcome.send(member, joining=True)
+                    if settings.ROLES_CHANNEL_ID and self._welcome.ready(inside.guild):
+                        await self._welcome.send(inside, joining=True)
 
-                results = await asyncio.gather(picker(), self._greeter.fallback(member.id),
+                results = await asyncio.gather(picker(), self._greeter.fallback(inside.id),
                                                return_exceptions=True)
                 if any(isinstance(result, Exception) for result in results):
                     self.notify(i, "入群欢迎未全部完成，请检查 #general 和身份组权限")
             finally:
+                self._greeter.shut(member.id, door)
+
+        async def catch_up(guild):
+            """After a restart: who left meanwhile, and who is still answering?"""
+            for row in self._member_log.staying():
+                uid = row["id"]
+                if not alive() or self._greeter.at_door(uid):
+                    continue
+                try:
+                    member = await guild.fetch_member(uid)
+                except discord.NotFound:
+                    record("left", uid, time.time(), late=True)
+                    continue
+                except (discord.DiscordException, aiohttp.ClientError, OSError, asyncio.TimeoutError):
+                    continue
+                if (row["ok"] is None and time.time() - row["in"] < self._greeter.PATIENCE
+                        and not self._greeter.at_door(uid)):
+                    track(welcome_in(member, row["in"]))
+
+        @client.event
+        async def on_member_join(member):
+            if not alive() or member.bot or member.guild.id != settings.GUILD_ID:
+                return
+            since = (getattr(member, "joined_at", None) or discord.utils.utcnow()).timestamp()
+            record("joined", member.id, since)
+            if not self._greeter.first_join(member):
+                return
+            task = asyncio.current_task()
+            self._handlers.add(task)
+            try:
+                await welcome_in(member, since)
+            finally:
                 self._handlers.discard(task)
+
+        @client.event
+        async def on_raw_member_remove(event):
+            if alive() and event.guild_id == settings.GUILD_ID and not event.user.bot:
+                record("left", event.user.id, time.time())
+                self._greeter.left(event.user.id)
 
         @client.event
         async def on_guild_join(guild):
@@ -506,8 +569,15 @@ class Squad:
         control = profiles.command(question)
         if control:
             return control[0] in ("view", "off", "delete")
-        return i == voice == 0 and (question.casefold().strip(" \t\r\n。！？!?.,，")
-                                    in ("roles", "身份", "问卷", "setup roles"))
+        command = question.casefold().strip(" \t\r\n。！？!?.,，")
+        return i == voice == 0 and (command in ("roles", "身份", "问卷", "setup roles")
+                                    or self._asks_log(message.author.id, command))
+
+    def _asks_log(self, user, command):
+        if command not in member_log.COMMANDS or not self._welcome:
+            return False
+        guild = self._welcome.client.get_guild(settings.GUILD_ID)
+        return bool(guild and user == guild.owner_id)
 
     async def _offer_sight(self, message, member):
         guild = self._welcome.client.get_guild(settings.GUILD_ID) if self._welcome else None
@@ -707,6 +777,8 @@ class Squad:
         if getattr(message, "type", None) == discord.MessageType.new_member:
             await self._greeter.notice(message)
             return
+        if message.guild and not message.author.bot:
+            self._greeter.spoke(message.author.id)
         if message.guild and not _can_reply(message.channel):
             return
         if (names and self._listeners and self._has_key and getattr(message, "id", None)
@@ -911,7 +983,8 @@ class Squad:
         command = question.casefold().strip(" \t\r\n。！？!?.,，")
         if not dm and not continuing and (name_turn is None or self._current(cid,mid,user)):
             self.follow.end(cid,user)
-        no_chat = command in ("清空","forget","帮助","help","早报","brief","roles","问卷","身份","setup roles")
+        asks_log = i == voice == 0 and not continuing and self._asks_log(user, command)
+        no_chat = asks_log or command in ("清空","forget","帮助","help","早报","brief","roles","问卷","身份","setup roles")
         if not dm and followup.stops(command):
             self._topics.pop(cid, None)
             self.follow.end(cid,user)
@@ -951,6 +1024,9 @@ class Squad:
         if i == voice == 0 and not continuing and command in quiet_channels.COMMANDS:
             no_chat = True
             answer = self._channels.change(message, command)
+        if asks_log:
+            answer = (await self._member_log.report(self._welcome.client) if dm
+                      else "That list is only for you. Ask me again by DM. 🐳")
         if i==0 and voice==0 and self._welcome and command in ("roles","身份","问卷","setup roles"):
             answer = await self._roles(message, command, dm)
             if answer is None:

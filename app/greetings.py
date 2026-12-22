@@ -1,8 +1,10 @@
 """One local, in-character greeting for a human joining the club."""
+import asyncio
 from asyncio import sleep
 import random
 import time
 
+import aiohttp
 import discord
 
 import settings
@@ -54,14 +56,37 @@ def _fresh(stamp):
     return stamp is None or (discord.utils.utcnow() - stamp).total_seconds() <= 300
 
 
+def _inside(member, asks):
+    """They can talk now: rules accepted, and Discord's own join questions answered if there are any."""
+    flags = getattr(member, "flags", None)
+    return (not getattr(member, "pending", False)
+            and (not asks or bool(flags and flags.completed_onboarding)))
+
+
+class Door:
+    """One newcomer between joining and being greeted."""
+
+    def __init__(self, alive):
+        self.alive = alive
+        self.knock = asyncio.Event()
+        self.waiting, self.spoke, self.gone = True, False, False
+        self.reference = None
+
+
 class Greeter:
     """Shared by all six clients on the squad's single event loop."""
+
+    PATIENCE = 86400  # Seconds. After that, only Discord's own join notice can start a greeting.
+    PACE = 5  # Seconds between the first checks.
 
     def __init__(self, can_reply):
         self.clients = {}
         self.can_reply = can_reply
         self._joins = {}
         self._sent = {}
+        self._doors = {}
+        self.watching = False  # Koko receives join events.
+        self._asks, self._asks_until, self._asking = False, 0, asyncio.Lock()
 
     def purge(self):
         now = time.monotonic()
@@ -80,6 +105,77 @@ class Greeter:
         self._joins[member.id] = now + 300
         return True
 
+    async def _questions(self, guild):
+        """Whether Discord asks newcomers something before they can talk. A failed check keeps the last answer."""
+        async with self._asking:
+            if time.monotonic() >= self._asks_until:
+                self._asks_until = time.monotonic() + 5
+                try:
+                    found = await asyncio.wait_for(guild.onboarding(), timeout=5)
+                    self._asks = bool(found.enabled and any(p.in_onboarding for p in found.prompts))
+                    self._asks_until += 55
+                except (discord.DiscordException, aiohttp.ClientError, OSError, asyncio.TimeoutError):
+                    pass
+            return self._asks
+
+    def open(self, uid, alive):
+        door = self._doors[uid] = Door(alive)
+        return door
+
+    def shut(self, uid, door):
+        if self._doors.get(uid) is door:
+            del self._doors[uid]
+
+    def at_door(self, uid):
+        door = self._doors.get(uid)
+        return door is not None and door.alive()
+
+    async def wait(self, door, member, since):
+        """Return the member once they can talk, or None if they left or never finished.
+
+        The member cache is off, so Discord's change events don't reach us and Koko has to ask.
+        """
+        while door.alive():
+            door.knock.clear()
+            if door.gone:
+                return None
+            if door.spoke or _inside(member, await self._questions(member.guild)):
+                door.waiting = False
+                return None if door.gone else member
+            age = time.time() - since
+            if age > self.PATIENCE:
+                return None
+            # Check less often as time passes, and share the pace when many people join at once.
+            pause = min(300, max(self.PACE, age / 10)) * max(1, len(self._doors) / 5)
+            try:
+                await asyncio.wait_for(door.knock.wait(), pause)
+            except asyncio.TimeoutError:
+                pass
+            if door.gone or not door.alive():
+                return None
+            try:
+                member = await member.guild.fetch_member(member.id)
+            except discord.NotFound:
+                return None
+            except (discord.DiscordException, aiohttp.ClientError, OSError, RuntimeError, asyncio.TimeoutError):
+                pass  # RuntimeError: this connection just closed. The next one starts over.
+        return None
+
+    def spoke(self, uid):
+        """Discord lets nobody post before the questions are done."""
+        door = self._doors.get(uid)
+        if door and door.waiting:
+            door.spoke = True
+            door.knock.set()
+
+    def left(self, uid):
+        door = self._doors.get(uid)
+        if door:
+            door.gone = True
+            door.knock.set()
+        if uid not in self._sent:
+            self._joins.pop(uid, None)  # Someone who comes back still gets their welcome.
+
     async def notice(self, message):
         if (message.type != discord.MessageType.new_member
                 or not message.guild or message.guild.id != settings.GUILD_ID
@@ -91,6 +187,14 @@ class Greeter:
         # happened to receive this copy of the gateway event.
         ref = discord.MessageReference(message_id=message.id, channel_id=message.channel.id,
                                        guild_id=message.guild.id, fail_if_not_exists=False)
+        door = self._doors.get(message.author.id)
+        if door and door.waiting:
+            door.reference = ref
+            door.knock.set()
+            return
+        if (not door and self.watching and 0 in self.clients
+                and not _inside(message.author, await self._questions(message.guild))):
+            return  # Koko's join event waits until they are inside.
         await self._send(message.author.id, ref)
 
     async def fallback(self, uid):
@@ -99,7 +203,9 @@ class Greeter:
         if not self.clients or self._sent.get(uid, 0) > time.monotonic():
             return
         await sleep(2)
-        await self._send(uid, None)
+        door = self._doors.get(uid)
+        if not door or not door.gone:
+            await self._send(uid, door.reference if door else None)
 
     def _candidates(self):
         for i, client in self.clients.items():

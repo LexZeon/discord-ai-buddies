@@ -113,7 +113,7 @@ class Identity(unittest.IsolatedAsyncioTestCase):
 
     async def test_name_and_mention_routes_explain_who_said_what(self):
         self.prior = [NS(channel=self.channel,guild=self.guild,author=NS(id=201,bot=False,display_name="River"),
-                         webhook_id=None,id=82,created_at=discord.utils.utcnow(),content="the red hat")]
+                         webhook_id=None,id=82,created_at=self.event_time,content="the red hat")]
         for text, mentions, trigger in (("Zeno, who chose the hat?", [], "name"),
                                        (f"<@{settings.APP_IDS[3]}> who said red?",[settings.APP_IDS[3]],"mention")):
             await self.deliver(text,mentions=mentions)

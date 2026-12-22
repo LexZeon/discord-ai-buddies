@@ -256,6 +256,7 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
         await self.on.prepare(self.guild)
         squad = service.Squad(Mock())
         member = self.member
+        self.guild.onboarding = AsyncMock(return_value=NS(enabled=False, prompts=[]))
 
         async def start(client, token):
             client._connection.user = NS(id=settings.APP_IDS[0])
