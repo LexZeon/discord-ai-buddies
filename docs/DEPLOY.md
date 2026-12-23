@@ -65,7 +65,7 @@ python3 deploy.py --status
 
 For a process supervisor, use `python3 deploy.py --check` during installation, then set the foreground command to `python3 deploy.py --serve --no-input`. Persist the owner-only data directory independently of the checkout. Never run a foreground worker and a background worker for the same credentials.
 
-如已有进程管理器，在安装阶段执行 `python3 deploy.py --check`，服务启动命令设成 `python3 deploy.py --serve --no-input`。使用持久化的私有目录，不要把同一套令牌交给两个进程。不要擅自开通付费主机或创建自动启动任务。
+如已有进程管理器，在安装阶段执行 `python3 deploy.py --check`，服务启动命令设成 `python3 deploy.py --serve --no-input`。使用持久化的私有目录，不要把同一套令牌交给两个进程。不要擅自开通付费主机或创建自动启动任务。要让一台 Windows 电脑一直运行，用 `python deploy.py --server install`，见[长期在线](HOSTING.md)。
 
 If Python is missing but uv is available, run `uv run --no-project --python 3.13 python deploy.py --agent`. If neither is installed, use [Python downloads](https://www.python.org/downloads/) or the host’s approved package manager. Linux distributions may provide venv and Tk separately. A remote agent without access to the owner’s display should use `--no-input` and the host’s secret store.
 

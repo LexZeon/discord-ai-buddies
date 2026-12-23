@@ -364,7 +364,7 @@ class BadgeTests(unittest.IsolatedAsyncioTestCase):
             intro = words(view)
             self.assertIn("Off by default",intro)
             self.assertIn("1,000 UTF-8 bytes",intro)
-            self.assertIn("Only chats you trigger",intro)
+            self.assertIn("in public chat and in DMs",intro)
             self.assertLess(view.content_length(),4000)
             self.assertEqual(view.pending.content,welcome.UNSAVED)
             self.assertIsNone(view.consent)

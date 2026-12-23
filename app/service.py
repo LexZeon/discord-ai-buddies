@@ -154,6 +154,7 @@ class Squad:
         self._member_log = member_log.Log()
         self._yuki = yuki.Preferences()
         self._profiles = profiles.Store()
+        self._studies, self._study_lock = set(), asyncio.Lock()
         self._sight = visibility.Sight(self._withdraw)
         self._auto = unanswered.Unanswered(self._auto_reply)
         self._answered = deque(maxlen=300)  # Discord may deliver one event to an account twice.
@@ -1035,7 +1036,7 @@ class Squad:
         memory_key = (channel, user)
         history = getattr(self._voices[voice], "history", {})
         before = history.get(memory_key)
-        card = self._card_turn(message, question, learn=reaction is None)
+        card = self._card_turn(message, question)
         available, wanted = (), None
         invite_turn = name_turn
         actions = None
@@ -1330,7 +1331,7 @@ class Squad:
         before = voice.history.get(key)
         generated, delivered = None, False
         reaction = {} if short_chat.candidate(message.content) else None
-        card = self._card_turn(message, message.content, learn=reaction is None)
+        card = self._card_turn(message, message.content)
         try:
             reply = self._name_reply(i, key, message.content, message.author)
             excerpts = await self._nearby(message) if reply is None else []
@@ -1426,15 +1427,33 @@ class Squad:
         return answer
 
     def _card_turn(self, message, question, *, learn=True):
-        public = (learn and nearby.public_room(message) and not followup.opted_out(question)
-                  and not getattr(message, "attachments", None) and not getattr(message, "stickers", None))
+        # A guest answers the message its host already learned from.
+        learn = learn and not followup.opted_out(question)
         created = getattr(message, "created_at", None)
         sent_at = created.timestamp() if isinstance(created, datetime) else None
-        return profiles.Turn(self._profiles, message.author.id, public, sent_at=sent_at)
+        return profiles.Turn(self._profiles, message.author.id, learn, sent_at=sent_at)
 
     def _save_card(self, card, voice):
         try:
             card.commit()
+        except (OSError, ValueError):
+            self.notify(voice, "小档案未保存，请检查本机存储")
+            return
+        if self._has_key and card.unclear() and len(self._studies) < 20:
+            task = asyncio.create_task(self._study(card, voice))
+            self._studies.add(task)
+            self._handlers.add(task)
+            for tasks in (self._studies, self._handlers):
+                task.add_done_callback(tasks.discard)
+
+    async def _study(self, card, voice):
+        """The member already has the reply. One at a time, so two results never overwrite each other."""
+        try:
+            async with self._study_lock:
+                await asyncio.wait_for(card.study(
+                    self._model.complete, lambda: not self._closing and not self._sight.gone(card.uid)), 30)
+        except (brain.ServiceError, asyncio.TimeoutError):
+            pass  # Nobody waits for this. The next chat gets its own chance.
         except (OSError, ValueError):
             self.notify(voice, "小档案未保存，请检查本机存储")
 
@@ -1469,8 +1488,8 @@ class Squad:
                     "public text channel from the past 30 minutes, including display names, channel, times, "
                     "reply links and relevant public join notices. Add “no reply” to skip the automatic ping and nearby quotes.\n"
                     "Personal profiles are off by default. Opt in on Koko’s welcome form or DM **profile on**. "
-                    "Only your own chats use your 1,000-byte profile. Public chats can save your preferences, "
-                    "small wins and everyday activities. Say “don’t save this” to skip a memory. "
+                    "Only your own chats use your 1,000-byte profile. What you tell a Buddy, here or by DM, can save your "
+                    "preferences, small wins and everyday activities. Say “don’t save this” to skip a memory. "
                     "DM me **profile** to view, **profile add** to append, **profile set** to replace, **profile off** to pause, "
                     "**profile on** to resume or **profile delete** to erase and disable. "
                     "Tell Yuki “don’t call me that” to opt out of the nickname."

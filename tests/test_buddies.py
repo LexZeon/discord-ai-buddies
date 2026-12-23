@@ -144,16 +144,14 @@ class PeerEvents(unittest.IsolatedAsyncioTestCase):
         for owner in (22,33):
             self.squad._profiles.manage(owner,"on")
         self.squad._profiles.manage(33,"set","never include bananas")
-        self.model.side_effect=["Nice! @Zeno, ideas?\n[[PROFILE_NOTE]] I like robots",
-                                "Try wheels.\n[[PROFILE_NOTE]] I like fruit"]
+        self.model.side_effect=["Nice! @Zeno, ideas?",
+                                "Try wheels."]
         copies=await self.deliver(text="Mimi, I like robots.")
         req=self.model.await_args.args[0]
         self.assertIn("I like robots",json.loads(req[1]["content"])["sender_card"])
         self.assertNotIn("never include bananas",str(self.model.await_args_list))
-        self.assertNotIn("PROFILE_NOTE",req[0]["content"])
         self.assertEqual(self.squad._profiles.read(22).text,"I like robots")
         self.assertEqual(self.squad._profiles.read(22).version,2)
-        self.assertNotIn("PROFILE_NOTE",copies[2].reply.await_args.args[0])
         self.assertEqual(self.channels[3].send.await_args.args[0],"Try wheels.")
 
     async def test_no_loops_from_real_bot_echo_webhooks_foreign_servers_or_dms(self):

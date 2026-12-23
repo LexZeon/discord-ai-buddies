@@ -116,8 +116,7 @@ class DeepSeek:
         if json_mode:
             payload["response_format"]={"type":"json_object"}
         elif actions and (definitions:=actions.definitions()):
-            # A memory decision may always return [] to reply without saving.
-            payload.update(tools=definitions, tool_choice="required" if actions.memory or actions.directed else "auto")
+            payload.update(tools=definitions, tool_choice="required" if actions.directed else "auto")
         # Retry a blank conversational completion once. Never replay billing,
         # authentication, rate-limit or transport failures, or a classifier.
         for attempt in range(1 if json_mode else 2):
@@ -155,7 +154,7 @@ class DeepSeek:
                         "\nAnswer in plain conversational text only. No tools or markup."),*messages[1:]]
             except (TypeError, KeyError, IndexError, AttributeError):
                 raise ServiceError("DeepSeek 返回格式异常。", "invalid") from None
-            if isinstance(content,str) and content.strip() and (json_mode or profiles.split_note(content)[0]):
+            if isinstance(content,str) and content.strip():
                 return content.strip()
             if content is not None and not isinstance(content,str):
                 raise ServiceError("DeepSeek 未返回文字。", "invalid")
@@ -497,15 +496,14 @@ class Conversation:
             if card is None:
                 reply = await acting.generate(complete, messages)
             else:
-                reply = await card.complete(complete, messages, actions=actions)
-            reply, _ = profiles.split_note(reply)
+                reply = await card.complete(complete, messages)
             if not reply:
                 raise ServiceError("DeepSeek 未返回聊天正文。","invalid")
             if profiles.exposes_context(reply,card):
                 # Do not save, publish, invite or add the rejected completion
                 # to chat history. The member can inspect their own note in DM.
                 if card is not None:
-                    card.pending=None
+                    card.heard=None
                 return "I kept that reply private. DM me `profile` to check your own notes."
             permitted=() if actions and actions.invalid else available
             reply = clipped(buddies.render_invitation(sanitize(reply),permitted,wanted,

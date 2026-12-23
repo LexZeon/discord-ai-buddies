@@ -40,13 +40,23 @@ def args_for(t, argv):
     }
     for flag, help_text in actions.items():
         group.add_argument("--" + flag, action="store_const", dest="action", const=flag, help=help_text)
+    group.add_argument("--server", choices=("install", "update", "status", "stop", "start", "remove"), help=t(
+        "Keep the buddies online on a Windows PC, without anybody signing in.",
+        "让一台 Windows 电脑一直运行伙伴们，不需要有人登录。"))
+    parser.add_argument("--host", help=t("The PC to use with --server, by its ssh name. Without it, this PC.",
+                                         "配合 --server 使用，填另一台电脑的 ssh 名称。不填就是本机。"))
     parser.set_defaults(action="start")
     parser.add_argument("--lang", choices=("en", "zh"), help=t("Interface language.", "界面语言。"))
     parser.add_argument("--no-input", action="store_true", help=t(
         "Exit if configuration is missing. Never show a dialog.", "配置不足时退出，不弹窗。"))
     parser.add_argument("--terminal", action="store_true", help=t(
         "Use a private interactive terminal for setup.", "在本机交互终端中隐藏输入。"))
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.server:
+        args.action = "server"
+    elif args.host is not None:
+        parser.error("--host needs --server")
+    return args
 
 
 def terminal_setup(t):
@@ -251,6 +261,14 @@ def stop(t, *, timeout=30):
     return 1
 
 
+def verify():
+    """Run the offline tests without any credential in reach."""
+    script = Path(__file__).resolve().parents[1] / "tests" / "verify.py"
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
+        ("BUDDIES_", "DISCORD_", "DEEPSEEK_")) and not k.upper().endswith(("_BOT_TOKEN", "_API_KEY"))}
+    return subprocess.call([sys.executable, "-I", "-B", "-X", "utf8", str(script)], env=env)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     language = next((argv[i+1] for i, x in enumerate(argv[:-1]) if x == "--lang"), None)
@@ -259,6 +277,17 @@ def main(argv=None):
     if args.lang:
         t.switch(args.lang, remember=False)
     try:
+        if args.action == "server":
+            import server
+            data = configured(t, args) if args.server == "install" or args.server == "update" and settings.VAULT.exists() else None
+            if args.server == "install" and data is None:
+                return 2
+            return server.main(args.server, args.host, t, data)
+        if args.action in ("start", "agent", "serve", "desktop") and (settings.BASE / "on-server").is_file():
+            print(t("The buddies run on a server. A second copy would answer twice. Use --server status, "
+                    "or bring them back with --server remove.",
+                    "伙伴们在服务器上运行，再开一份会重复回复。用 --server status 查看，或用 --server remove 搬回来。"))
+            return 1
         if args.action == "status":
             return status(t)
         if args.action == "stop":
@@ -266,10 +295,7 @@ def main(argv=None):
         if args.action == "agent" and runtime.running(settings.BASE):
             return status(t)
         if args.action in ("check", "agent"):
-            verify = Path(__file__).resolve().parents[1] / "tests" / "verify.py"
-            env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
-                ("BUDDIES_", "DISCORD_", "DEEPSEEK_")) and not k.upper().endswith(("_BOT_TOKEN", "_API_KEY"))}
-            result = subprocess.call([sys.executable, "-I", "-B", "-X", "utf8", str(verify)], env=env)
+            result = verify()
             if result or args.action == "check":
                 return result
             args.action = "start"

@@ -17,7 +17,7 @@ For a normal local deployment, the command after cloning is `python deploy.py --
 | Enter and rotate credentials / 填写 API 和轮换密钥 | [Credentials](docs/CREDENTIALS.md) |
 | Manage channels, roles, news and memory / 频道、身份组、早报和记忆 | [Server setup](docs/SERVER.md) |
 | Ask newcomers one question before they can talk / 入群必答题 | [Onboarding](docs/ONBOARDING.md) |
-| Start again after a reboot / 重启后自动上线 | [Hosting](docs/HOSTING.md) |
+| Run on a PC that stays on, start after a reboot, update from afar / 放到一直开着的电脑、重启后自动上线、远程更新 | [Hosting](docs/HOSTING.md) |
 | Change personalities, numbers or names / 改性格、数值和名字 | [Customize](docs/CUSTOMIZE.md) |
 | Verify, diagnose, update and roll back / 验收、排错、更新和回退 | [Operations](docs/OPERATIONS.md) |
 | Keep personal data out of Git / 发布前隐私检查 | [Security](SECURITY.md) |
@@ -38,6 +38,7 @@ For a normal local deployment, the command after cloning is `python deploy.py --
 
 ## Operations
 
-- `python deploy.py --doctor` checks configuration locally. `--configure` changes local settings when stopped. `--serve --no-input` runs in the foreground under an existing process manager. `--stop` requests an orderly shutdown. No services, login hooks or startup tasks are installed. Add one from [Hosting](docs/HOSTING.md) only with the owner’s approval.
+- `python deploy.py --doctor` checks configuration locally. `--configure` changes local settings when stopped. `--serve --no-input` runs in the foreground under an existing process manager. `--stop` requests an orderly shutdown. None of these install a service, login hook or startup task. `--server install` does, on a Windows PC, and so do the templates in [Hosting](docs/HOSTING.md). Use them only with the approval of the operator and of the owner of that PC.
 - For a separate server, use separate app tokens, key and `BUDDIES_HOME`. Retain the same value for all lifecycle commands. An owner-approved update consists of checking for local changes, stopping this instance, fast-forwarding the clean checkout, rerunning `--check` and starting again.
+- “The buddies run on a server” means they moved. Use `--server status`, `--server update` and `--server stop` for that installation. Never delete the note to start a second copy here.
 - Report what you verified. Offline tests, a running process, a Discord connection and a successful chat are different results.

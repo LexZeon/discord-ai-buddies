@@ -21,7 +21,7 @@ Six characters for one Discord server. Ask Zeno to explain a paper, let Niko nar
 
 > 请按 https://github.com/LexZeon/discord-ai-buddies 的 AGENTS.md 在本机用中文界面部署，缺密钥只弹本机遮挡窗口让我填，启动后逐个确认上线。
 
-You bring a server ID, your own [DeepSeek key](https://platform.deepseek.com/api_keys) and at least one [Discord bot token](https://discord.com/developers/applications). Start with Koko if you only have one. The operator pays for their own model calls. The bots run on the machine you choose and go offline when it sleeps.
+You bring a server ID, your own [DeepSeek key](https://platform.deepseek.com/api_keys) and at least one [Discord bot token](https://discord.com/developers/applications). Start with Koko if you only have one. The operator pays for their own model calls. The bots run on the machine you choose and go offline when it sleeps. A spare Windows PC can [keep them online](docs/HOSTING.md).
 
 ## Run it yourself
 
@@ -46,11 +46,12 @@ The launcher installs hash-locked wheels in `.venv`. On first launch, missing cr
 | `python deploy.py --doctor` | Check configuration format offline. |
 | `python deploy.py --status` | Check the current process, model preflight and Discord connections. |
 | `python deploy.py --stop` | Ask this instance to shut down cleanly. |
+| `python deploy.py --server install` | Move the buddies to a Windows PC that stays on, here or over SSH. See [Keep it running](docs/HOSTING.md). |
 | `python deploy.py --serve --no-input` | Run in the foreground under a process manager. |
 | `python deploy.py --check` | Install dependencies and run tests without Discord or DeepSeek accounts. |
 | `python deploy.py --test-ui` | Open and close both UI languages with no live credentials. Requires Tk and a display. |
 
-Use `--lang en` or `--lang zh` for operator messages. Switches in the desktop UI are remembered locally. To change modes, stop the current instance first. There is no automatic start at login.
+Use `--lang en` or `--lang zh` for operator messages. Switches in the desktop UI are remembered locally. To change modes, stop the current instance first. Only `--server install` adds an automatic start. No other command does.
 
 ## Discord setup
 
@@ -106,9 +107,9 @@ Optional channels and daily publishing start disabled. Assign the roles channel 
 
 Tell members before granting the bots access. DeepSeek may receive a triggering message, recent turns, safe display names, timestamps, reply relationships and up to 20 nearby messages within 30 minutes in the same public text channel. This includes other people's posts. With a roles channel, only members who chose to be visible are included. Attachments and the configured roles channel are excluded from nearby context. `no reply` skips plain-name and automatic checks and excludes the message from nearby context. Never post secrets.
 
-Each opted-in member has one shared profile of up to 1,000 UTF-8 bytes. Only the triggering member’s note is provided to the model. What they tell a buddy in public chat can update it automatically. What they say to other people is never added. In “Koko, I love chess, any tips?” the statement before the question is saved only if the model picks it. DMs can use the note, and automatic extraction from DMs is disabled. Yuki’s nickname opt-out is separate.
+Each opted-in member has one shared profile of up to 1,000 UTF-8 bytes. Only the triggering member’s note is provided to the model. What they tell a buddy can update it automatically, in public chat and in DMs, so something said in a DM can shape a public reply. What they say to other people is never added. Yuki’s nickname opt-out is separate.
 
-Small things count, including a new snack, a game or a first attempt at pottery. A clear preference can be kept directly. The model can also select everyday details from the member’s current message. The app checks the original wording and saves only after posting the reply. Older entries can roll off when the note fills up. Add `don’t save this` to a message to skip its automatic profile update. This does not prevent the chat itself from being processed.
+Small things count, including a new snack, a game or a first attempt at pottery. A clear preference is kept directly once the reply is posted. For anything else the app then asks the model one short question: which of the member’s own clauses are about them. This is a second small model call per message of an opted-in member. The app removes private topics, other people and “don’t save this” first, and stores the original wording, with a short subject when an answer like “hades” needs one. Older entries can roll off when the note fills up. Add `don’t save this` to a message to skip its automatic profile update. This does not prevent the chat itself from being processed.
 
 Windows protects saved tokens and profile contents with DPAPI. On macOS and Linux the local encryption key lives beside the data in an owner-only directory. Protect that directory and its backups. It also contains IDs, role mappings, nickname opt-outs, channel choices, status and, with a welcome or roles channel, the times members joined and left. The server owner can DM Koko `member log` to see the last ten. Conversation history is in process memory. Discord and DeepSeek have their own data policies.
 

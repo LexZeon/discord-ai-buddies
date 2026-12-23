@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 _DEFAULT = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
@@ -23,6 +24,7 @@ FIELDS = IDS + NAMES
 GUILD_ID = GENERAL_CHANNEL_ID = ROLES_CHANNEL_ID = TEST_CHANNEL_ID = 0
 UNBOUND = tuple(range(-1, -7, -1))
 APP_IDS = UNBOUND
+MACHINE = False  # Only hosted.py turns this on. Its folder is closed to ordinary accounts and the owner can move the data on.
 
 
 class ConfigError(ValueError):
@@ -47,7 +49,14 @@ def replace(path, data):
             f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temp, path)
+        for wait in (0.02, 0.05, 0.1, 0.2, None):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:  # Someone is reading the old file right now, often a virus scanner.
+                if wait is None:
+                    raise
+                time.sleep(wait)
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
@@ -90,7 +99,8 @@ def protect(data, decrypt=False):
     inp, out = Blob(len(data), buf), Blob()
     crypt = ct.WinDLL("crypt32", use_last_error=True)
     fn = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
-    if not fn(ct.byref(inp), None, None, None, None, 1, ct.byref(out)):
+    flags = 1 if decrypt or not MACHINE else 5  # Never ask the user anything. 4 is CRYPTPROTECT_LOCAL_MACHINE.
+    if not fn(ct.byref(inp), None, None, None, None, flags, ct.byref(out)):
         raise ConfigError("Windows cannot unlock or save data under this account.")
     try:
         return ct.string_at(out.data, out.size)

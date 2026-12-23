@@ -73,7 +73,7 @@ Send these as plain text to Koko in the intended server text channel after getti
 | `profile set …` / `profile add …` | Replace or append a short note · 替换或追加 |
 | `profile off` / `profile delete` | Pause use or erase and disable · 暂停使用或删除并关闭 |
 
-Use DMs for profile commands. Every opted-in member shares one note across their buddies. The note is capped at 1,000 UTF-8 bytes. A public chat initiated by that member can update it. Automatic extraction excludes private messages. A DM can use the note after checking server membership. Calling the bots may cost the host money.
+Use DMs for profile commands. Every opted-in member shares one note across their buddies. The note is capped at 1,000 UTF-8 bytes. Whatever that member tells a buddy can update it, in public chat and in DMs. A DM works after checking server membership. Calling the bots may cost the host money.
 
 ## Suggested member notice · 可由管理员审核的入群说明
 

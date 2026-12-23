@@ -1,4 +1,5 @@
 """Verify that the sender, trigger and chat context belong to this Discord event."""
+import asyncio
 import json
 import tempfile
 from datetime import timedelta
@@ -64,6 +65,7 @@ class Identity(unittest.IsolatedAsyncioTestCase):
                  id=self.mid, created_at=self.event_time)
         for i in ([dm] if dm is not None else range(6)):
             await self.squad._handle(i, settings.APP_IDS[i], True, msg)
+        await asyncio.gather(*self.squad._studies)
         msg.reply.assert_awaited_once()
         self.assertEqual(msg.reply.await_args.kwargs["allowed_mentions"].to_dict(), {"parse":[]})
         return msg.reply.await_args.args[0]

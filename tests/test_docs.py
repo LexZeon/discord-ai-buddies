@@ -28,7 +28,7 @@ class Manuals(unittest.TestCase):
 
     def test_commands_exist(self):
         for _, text in self.pages():
-            for line in re.findall(r"deploy\.py((?:[ ]--?[a-z-]+(?:[ ](?:en|zh)\b)?)+)", text):
+            for line in re.findall(r"deploy\.py((?:[ ]--?[a-z-]+(?:[ ](?:en|zh|install|update|status|stop|start|remove|NAME)\b)?)+)", text):
                 cli.args_for(Language("en"), line.split())  # An unknown flag exits.
 
     def test_named_files_and_values_exist(self):

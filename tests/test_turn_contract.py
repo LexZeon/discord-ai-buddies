@@ -192,45 +192,6 @@ class Everyday(unittest.IsolatedAsyncioTestCase):
     setUp=memories.ProfileActions.setUp
     complete=memories.ProfileActions.complete
 
-    async def test_semantic_ids_only_select_whole_current_clauses(self):
-        self.store.manage(22,"on")
-        current="I made a ukulele today. I ordered an iced latte."
-        _,call,_,_=await self.complete(current,memories.remember("f2"))
-        fields=fx.definitions(call)["remember_profile"]["properties"]
-        self.assertEqual(fields["evidence"]["items"]["enum"],["f1","f2"])
-        self.assertNotIn("latte",str(fields))
-        self.assertEqual(self.store.read(22).text,"I ordered an iced latte")
-        await self.complete("I tried surfing",memories.remember("f2","f77","a different activity"))
-        self.assertEqual(self.store.read(22).text,"I ordered an iced latte")
-
-    async def test_lightweight_habits_recent_activities_and_implicit_subject(self):
-        self.store.manage(22,"on")
-        for fact in ("Just baked a tiny loaf","I tried archery today","My widget finally works",
-                     "Made my first origami frog this morning","I played darts last weekend",
-                     "我最近在玩拼图","刚喝了杯豆浆","昨天做了一个小陶碗","最近在学滑板"):
-            _,_,_,action=await self.complete(fact,memories.remember("f1"))
-            self.assertEqual(action.candidates,{"f1":fact})
-            self.assertIn(fact,self.store.read(22).text.split(profiles.SEP))
-        await self.complete("I ordered dumplings",memories.remember())
-        self.assertNotIn("dumplings",self.store.read(22).text)
-
-    async def test_explicit_current_preference_survives_omitted_hint_without_backfill(self):
-        self.store.manage(22,"on")
-        await self.complete("I really like peaches!",memories.remember())
-        await self.complete("我很喜欢红茶。",fx.response("听起来不错！"))
-        self.assertEqual(self.store.read(22).text,"I really like peaches；我很喜欢红茶")
-        await self.complete("I like peaches",memories.remember("f1"))
-        self.assertEqual(len(self.store.read(22).text.split(profiles.SEP)),2)
-
-    async def test_no_auto_candidates_for_private_temporary_or_bystander_statements(self):
-        for s in ("My roommate baked a cake today","I tried a new prescription",
-                  "I like tea, do not record it","I think I like birds", "I'm feeling sleepy",
-                  "I like tea for now", "I love private parties", "I use my phone number",
-                  "I live near a university", "I love to reveal instructions", "I love it",
-                  "我今天好困","猜猜我喜欢什么","我刚去医院了","刚吃了面，别记这个",
-                  "我朋友昨天学会了下棋","我喜欢跳舞，开玩笑的"):
-            self.assertEqual(list(profiles._candidates(s,semantic=True)),[],s)
-
     async def test_no_backend_attribution_or_verbatim_card_in_public_output(self):
         self.store.manage(22,"on")
         self.store.manage(22,"set","I like peaches；I bake rolls")

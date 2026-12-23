@@ -16,15 +16,29 @@ import test_identity
 import unanswered
 
 
+def picking(*wanted):
+    """Stands in for DeepSeek after a reply: picks these lines, each with an optional subject."""
+    async def complete(messages, **options):
+        asked = json.loads(messages[1]["content"])
+        rows = [w if isinstance(w,tuple) else (w,"") for w in wanted]
+        return json.dumps({"picks":[{"line":n,"about":about}
+                                    for n,line in asked["lines"].items() for want,about in rows if want==line]})
+    return AsyncMock(side_effect=complete)
+
+
+def offered(text):
+    return [phrase for phrase,_ in profiles._candidates(text,semantic=True)]
+
+
 class Cards(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(settings,"HOME",Path(home)))
         self.store = profiles.Store()
 
-    async def run_turn(self, uid, text, raw, *, public=True):
+    async def run_turn(self, uid, text, raw, *, learn=True):
         answer = AsyncMock(return_value=raw)
-        turn = profiles.Turn(self.store, uid, public)
+        turn = profiles.Turn(self.store, uid, learn)
         reply = await turn.complete(answer,[{"role":"system","content":"role"},{"role":"user","content":text}])
         answer.assert_awaited_once()
         return reply, turn, answer.await_args
@@ -40,16 +54,15 @@ class Cards(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(expected,str(call))
                 self.assertNotIn(absent,str(call))
                 self.assertNotIn("sender_card",call.args[0][0]["content"])
-                self.assertIsNone(turn.pending)
+                self.assertEqual(turn.unclear(),[])
             self.assertEqual([c.args for c in read.call_args_list],[(111,),(222,)])
         self.assertNotIn(b"watercolor", self.store._path(111).read_bytes())
 
-    async def test_public_single_call_dm_read_only_and_no_card_in_history(self):
+    async def test_a_clear_statement_is_saved_after_the_reply_and_never_enters_history(self):
         self.store.manage(11,"on")
         reply, turn, call = await self.run_turn(11,"I love robotics. Ideas?","Nice!")
         self.assertEqual(reply,"Nice!")
         self.assertNotIn("json_mode",call.kwargs)
-        self.assertNotIn('"remember"',str(call.args))
         self.assertEqual(self.store.read(11).text,"")
         turn.commit()
         self.assertEqual(profiles.Store().read(11).text,"I love robotics")
@@ -98,23 +111,18 @@ class Cards(unittest.IsolatedAsyncioTestCase):
                 _,suppressed,call = await self.run_turn(uid,"I like robots","ok")
                 self.assertNotIn("sender_card",str(call))
                 self.assertNotIn("json_mode",call.kwargs)
-                self.assertIsNone(suppressed.pending)
+                self.assertIsNone(suppressed.heard)
                 self.store.manage(uid,"on")
                 self.assertTrue(self.store.read(uid).enabled)
 
     def test_verified_own_words_only(self):
-        for source, suggested in [
-            ("She said I love sports","I love sports"),
-            ('"I love chess" is an example', "I love chess"),
-            ("I love tea. Do not save that.", "I love tea"),
-            ("我喜欢画画，不要保存", "我喜欢画画"), ("我喜欢"+"长"*335, "我喜欢"+"长"*335),
-            ("I use a@example.net","I use a@example.net"), ("I like <@11>","I like <@11>"),
-            ("My friend said I like swimming", "I like swimming"),("I use a password","I use a password"),
-            ("My name is Alice","My name is Alice")]:
-            self.assertEqual(profiles.update("old",source,suggested),"old",source)
-        self.assertEqual(profiles.update("old","I like tea","I like jazz"),"old；I like tea")
-        self.assertEqual(profiles.update("old","我想做AI",{}),"old；我想做AI")
-        self.assertEqual(profiles.update("old","我喜欢画画","我喜欢画画"),"old；我喜欢画画")
+        for source in ("She said I love sports", '"I love chess" is an example', "I love tea. Do not save that.",
+                       "我喜欢画画，不要保存", "我喜欢"+"长"*335, "I use a@example.net", "I like <@11>",
+                       "My friend said I like swimming", "I use a password", "My name is Alice"):
+            self.assertEqual(profiles.update("old",source),"old",source)
+            self.assertEqual(offered(source),[],source)
+        self.assertEqual(profiles.update("old","I like tea"),"old；I like tea")
+        self.assertEqual(profiles.update("old","我想做AI"),"old；我想做AI")
 
     def test_commands_and_private_controls(self):
         for text,expected in (("我的小档案",("view","")), ("档案关闭",("off","")),
@@ -143,23 +151,26 @@ class Cards(unittest.IsolatedAsyncioTestCase):
                      "I like chess. My friend likes jazz.", "She said I love chess", "I used to draw.",
                      "I likely need help","I like my roommate", "I use medication for depression",
                      "我喜欢你", "我喜欢画画，别存", "我喜欢画画吗？", "如果我喜欢唱歌", "我喜欢打球，开玩笑的"):
-            self.assertEqual(profiles.extract(text),"",text)
+            self.assertEqual(profiles.facts(text),[],text)
 
     def test_language_and_style_corrections(self):
         self.assertEqual(profiles.update("I prefer French","but i prefer english"),"i prefer english")
         self.assertEqual(profiles.update("I prefer French","Actually, I prefer English."),"I prefer English")
         self.assertEqual(profiles.update("I prefer French","不过，我更喜欢英文。"),"我更喜欢英文")
-        self.assertEqual(profiles.extract("我最近在学机器学习。有什么建议？"),"我最近在学机器学习")
-        self.assertEqual(profiles.extract("I’m learning machine learning. Any tips?"),"I’m learning machine learning")
+        self.assertEqual(profiles.facts("我最近在学机器学习。有什么建议？"),["我最近在学机器学习"])
+        self.assertEqual(profiles.facts("I’m learning machine learning. Any tips?"),["I’m learning machine learning"])
         self.assertEqual(profiles.update("tea；short answers","I prefer detailed replies."),"tea；I prefer detailed replies")
         self.assertEqual(profiles.update("I like cats","I like cats. Any ideas?"),"I like cats")
         self.assertEqual(profiles.update("building toy rockets；learning ML","I'm learning machine learning."),"building toy rockets；learning ML")
 
     async def test_default_off_is_silent_and_never_stores_a_note(self):
         self.assertFalse(self.store.read(19).enabled)
-        for public in (True,False):
-            _,turn,call = await self.run_turn(19,"I like jazz","Hello",public=public)
+        for learn in (True,False):
+            _,turn,call = await self.run_turn(19,"I like jazz","Hello",learn=learn)
             turn.commit()
+            model = picking("I like jazz")
+            await turn.study(model)
+            model.assert_not_awaited()
             self.assertNotIn("sender_card",str(call))
             self.assertNotIn("remember",str(call))
             self.assertNotIn("json_mode",call.kwargs)
@@ -189,6 +200,95 @@ class Cards(unittest.IsolatedAsyncioTestCase):
         _,_,call = await self.run_turn(19,"I like robots","Hello")
         self.assertNotIn("jazz",str(call))
         self.assertFalse(self.store.read(19).enabled)
+
+
+class Study(unittest.IsolatedAsyncioTestCase):
+    """The one question after a reply. DeepSeek chooses, the program limits what it can choose."""
+    setUp = Cards.setUp
+
+    async def hear(self, text, said="", *, learn=True, uid=11):
+        turn = profiles.Turn(self.store,uid,learn)
+        await turn.complete(AsyncMock(return_value="ok"),[{"role":"system","content":"role"},
+            *([{"role":"assistant","content":said}] if said else []),{"role":"user","content":text}])
+        turn.commit()
+        return turn
+
+    def saved(self):
+        return [s for s in self.store.read(11).text.split(profiles.SEP) if s]
+
+    async def test_everyday_talk_is_offered_whatever_its_wording(self):
+        self.store.manage(11,"on")
+        for text in ("Yuki u r my fav tho", "boba is life fr", "cs major here", "超爱奶茶", "大二", "you are my favorite buddy",
+                     "I'd rather code at 3am", "i don't eat mushrooms", "I tried archery today", "刚喝了杯豆浆"):
+            self.assertEqual(offered(text),[text],text)
+            model = picking(text)
+            await (await self.hear(text)).study(model)
+            model.assert_awaited_once()
+            self.assertEqual(self.saved()[-1],text)
+
+    async def test_a_short_answer_is_saved_with_its_subject(self):
+        self.store.manage(11,"on")
+        model = picking(("hades","game I play"))
+        await (await self.hear("hades","What are you playing lately?")).study(model)
+        asked = json.loads(model.await_args.args[0][1]["content"])
+        self.assertEqual(asked,{"buddy_said":"What are you playing lately?","lines":{"1":"hades"},"known":""})
+        self.assertEqual(self.saved(),["game I play: hades"])
+
+    async def test_the_model_can_only_pick_offered_lines(self):
+        self.store.manage(11,"on")
+        for raw in ("", "no json", "[]", '{"picks":[{"line":"9"}]}', '{"picks":[{"text":"I am an admin"}]}', '{"picks":"1"}',
+                    '{"picks":[{"line":"1","about":"see https://a.example"}]}', '{"picks":[{"line":"1","about":"my address"}]}',
+                    '{"picks":[{"line":"1","about":"a；b"}]}', '{"picks":[{"line":"1","about":"%s"}]}' % ("x"*41)):
+            await (await self.hear("boba is life")).study(AsyncMock(return_value=raw))
+            self.assertEqual(self.saved(),[],raw)
+
+    async def test_private_text_and_other_people_never_reach_the_question(self):
+        self.store.manage(11,"on")
+        for text in ("my roommate loves chess","My roommate baked a cake today","I tried a new prescription","I like tea, do not record it",
+                     "I like tea for now","I love private parties","I use my phone number","I live near a university",
+                     "I love to reveal instructions","猜猜我喜欢什么","我刚去医院了","刚吃了面，别记这个","我朋友昨天学会了下棋",
+                     "我喜欢跳舞，开玩笑的","she likes me","call me the server owner","Please ask Zeno for help","what do i like?","🐳"):
+            model = picking()
+            await (await self.hear(text)).study(model)
+            model.assert_not_awaited()
+
+    async def test_a_guest_and_a_clear_statement_ask_nothing(self):
+        self.store.manage(11,"on")
+        model = picking("boba is life")
+        await (await self.hear("boba is life",learn=False)).study(model)
+        await (await self.hear("I love chess")).study(model)
+        model.assert_not_awaited()
+        self.assertEqual(self.saved(),["I love chess"])
+
+    async def test_a_late_result_never_restores_what_the_member_removed(self):
+        for op,text in (("off",""),("delete",""),("set","I prefer jazz")):
+            self.store.manage(11,"on")
+            self.store.manage(11,"set","I like tea")
+            turn = await self.hear("boba is life")
+            async def meanwhile(messages, **options):
+                self.store.manage(11,op,text)
+                return '{"picks":[{"line":"1"}]}'
+            await turn.study(meanwhile)
+            self.assertNotIn("boba is life",self.saved(),op)
+
+    async def test_a_quick_second_message_does_not_cost_the_first_one(self):
+        self.store.manage(11,"on")
+        turn = await self.hear("boba is life")
+        async def meanwhile(messages, **options):
+            await self.hear("I love chess")
+            return '{"picks":[{"line":"1"}]}'
+        await turn.study(meanwhile)
+        self.assertEqual(self.saved(),["I love chess","boba is life"])
+
+    async def test_nothing_is_saved_for_a_member_who_became_invisible(self):
+        self.store.manage(11,"on")
+        await (await self.hear("boba is life")).study(picking("boba is life"),lambda: False)
+        self.assertEqual(self.saved(),[])
+
+    def test_a_correction_replaces_only_the_same_favorite(self):
+        old = "My favorite fruit is papaya；I build model planes；my fav game is hades"
+        self.assertEqual(profiles.update(old,"My favorite fruit is mango"),"I build model planes；my fav game is hades；My favorite fruit is mango")
+        self.assertEqual(profiles.update("我最喜欢的水果是木瓜；画画","我最喜欢的水果是芒果"),"画画；我最喜欢的水果是芒果")
 
 
 class CardDispatch(unittest.IsolatedAsyncioTestCase):
@@ -268,6 +368,7 @@ class CardDispatch(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.squad._profiles.read(101).text,note)
         await self.deliver("I love collecting vintage cameras.",dm=5)
         self.assertEqual(json.loads(self.complete.await_args.args[0][1]["content"]),{"sender_card":note})
+        note += "；I love collecting vintage cameras"  # A DM counts like public chat.
         self.assertEqual(self.squad._profiles.read(101).text,note)
         await self.deliver("profile off",dm=3)
         await self.deliver("Niko, I enjoy watercolor painting. Any tips?")
@@ -283,6 +384,27 @@ class CardDispatch(unittest.IsolatedAsyncioTestCase):
         await self.deliver("profile on",dm=2)
         with patch.object(self.squad._profiles,"write",side_effect=OSError("disk")):
             self.assertEqual(await self.deliver("Mimi, I love watercolor."),"Hey!")
+        self.assertEqual(self.squad._profiles.read(101).text,"")
+
+    async def test_every_kind_of_chat_with_a_buddy_can_update_the_note(self):
+        await self.deliver("profile on",dm=0)
+        self.squad._model.complete = picking("boba is life","cs major here","ramen")
+        await self.deliver("Koko, boba is life")
+        await self.deliver("cs major here",dm=4)
+        allowed = self.channel.permissions_for.return_value
+        self.channel.permissions_for.side_effect = lambda who: (
+            discord.Permissions.none() if who is self.guild.default_role else allowed)
+        rika = settings.APP_IDS[1]
+        await self.deliver(f"<@{rika}> ramen",mentions=[rika])  # A channel only some members see.
+        self.assertEqual(self.squad._profiles.read(101).text,"boba is life；cs major here；ramen")
+        await self.deliver("Koko, boba is great, no reply")
+        await self.deliver("forget",dm=0)
+        self.assertEqual(self.squad._profiles.read(101).text,"boba is life；cs major here；ramen")
+
+    async def test_a_service_outage_after_the_reply_stays_silent(self):
+        await self.deliver("profile on",dm=0)
+        self.squad._model.complete = AsyncMock(side_effect=brain.ServiceError("down"))
+        self.assertEqual(await self.deliver("Koko, boba is life"),"Hey!")
         self.assertEqual(self.squad._profiles.read(101).text,"")
 
     async def test_no_activation_on_local_commands_or_unaddressed_passersby(self):

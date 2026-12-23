@@ -12,13 +12,6 @@ def reply(value, finish="stop"):
 
 
 class EmptyCompletion(unittest.IsolatedAsyncioTestCase):
-    async def test_internal_note_alone_is_not_a_chat_reply(self):
-        model=brain.DeepSeek(None,"stub")
-        model.request=AsyncMock(side_effect=[reply("[[PROFILE_NOTE]] I like tea"),reply("Tea time!")])
-        with patch.object(brain.asyncio,"sleep",AsyncMock()):
-            self.assertEqual(await model.complete([]),"Tea time!")
-        self.assertEqual(model.request.await_count,2)
-
     async def test_blank_then_normal_text_retries_once_without_json(self):
         model = brain.DeepSeek(None,"stub")
         model.request=AsyncMock(side_effect=[reply("  "),reply("Here’s a project!")])

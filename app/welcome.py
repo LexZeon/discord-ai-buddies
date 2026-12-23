@@ -52,8 +52,8 @@ CONSENT_QUESTION = (
     "**Can the AI Buddies remember little things about you?** Off by default.\n"
     "If you say yes, the six AI Buddies share one locally encrypted note (up to 1,000 UTF-8 bytes). "
     "It can include small things like a snack you tried or a project you finished. "
-    "Only your own public chats with a Buddy can update it automatically. Only chats you trigger "
-    "send your note to DeepSeek, including DMs. This choice is private and gives you no badge.\n"
+    "Whatever you tell a Buddy can update it, in public chat and in DMs. Only your own chats "
+    "send your note to DeepSeek, and it can shape replies in public. This choice is private and gives you no badge.\n"
     "**No thanks** pauses an existing note. Pick neither to keep your setting. DM any Buddy **profile** to "
     "read your note or **profile delete** to erase it."
 )
