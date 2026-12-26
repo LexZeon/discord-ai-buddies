@@ -14,6 +14,7 @@ import cast
 import keybox
 import settings
 from keybox import BG, BLUE, FONT, INK, MUTED
+from runtime import REFUSED
 
 EDGE = "#cdddf7"
 MINT = "#08776d"
@@ -108,6 +109,7 @@ class Worker:
                 return
             self.events.put(("model", "ready"))
             self.squad = Squad(self.notify)
+            self.squad.model_state = lambda word: self.events.put(("chat", word))
             await self.squad.run(values)
         except settings.ConfigError as exc:
             note = t.error(exc)
@@ -423,6 +425,12 @@ class Panel:
                 self.runtime.model = "unchecked"
             elif kind == "model" and self.runtime:
                 self.runtime.model = data[0]
+            elif kind == "chat" and self.runtime:
+                self.runtime.model_state(data[0])
+                if data[0] in REFUSED:
+                    self.info.configure(text=self.lang(
+                        "DeepSeek refuses every chat. Check the credit and the key.",
+                        "DeepSeek 拒绝了所有聊天，请检查余额和密钥。"))
             elif kind == "status":
                 self.update_status(*data)
                 if self.runtime:

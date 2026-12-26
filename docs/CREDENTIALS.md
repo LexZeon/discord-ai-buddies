@@ -23,7 +23,7 @@
 2. In the left column enter the numeric server ID. Open **DeepSeek keys** and create a dedicated key for this installation. Return to the form and paste only the key into **DeepSeek API key**. The program supplies the authorization header. Leave the three channel IDs blank for a quiet first run.
 3. In the right column paste the token from each application’s Bot page. A single Koko token is enough to begin. Do not paste an Application ID, Public Key, OAuth client secret, account password or a Discord user token.
 4. Use **Save locally**. A saved token appears as a “Saved” label only. Blank token fields keep their previous value. Type a single `-` to remove a saved token while retaining another configured account. Blank optional channel fields clear those channel choices. Environment-supplied fields are locked.
-5. Run `python deploy.py --doctor`, then `python deploy.py --start`. The doctor checks format only. Startup checks the [DeepSeek model list](https://api-docs.deepseek.com/api/list-models/) before opening Discord. A real chat may still fail if the account lacks credit. Check [model pricing](https://api-docs.deepseek.com/quick_start/pricing/) and [error codes](https://api-docs.deepseek.com/quick_start/error_codes/).
+5. Run `python deploy.py --doctor`, then `python deploy.py --start`. The doctor checks format only. Startup checks the [DeepSeek model list](https://api-docs.deepseek.com/api/list-models/) before opening Discord. If the account runs out of credit, `--status` says so and the server owner gets a DM. Check [model pricing](https://api-docs.deepseek.com/quick_start/pricing/) and [error codes](https://api-docs.deepseek.com/quick_start/error_codes/).
 
 中文步骤
 
@@ -31,7 +31,7 @@
 2. 左边第一栏填写服务器 ID。点“管理 DeepSeek 密钥”进入官方平台。使用自己的账号，为这个项目创建一把专用 API 密钥。将完整密钥粘进 DeepSeek 一栏，前后不用加引号、空格或 `Bearer`。三个可选频道首次可以留空。
 3. 右边按角色填写各自的 Discord Bot Token。只有一把时，推荐填 Koko。每个角色使用不同的应用。不要把用户密码、验证码、应用 ID 或 OAuth Client Secret 填进去。
 4. 点击“加密保存”。之前的密钥只显示“已保存”。密钥框留空会保留旧值，输入单独一个 `-` 可移除该项。需要保留至少一位角色。可选频道 ID 留空会清除该项。环境变量提供的字段在表单中锁定。
-5. 执行 `python deploy.py --doctor --lang zh` 检查格式，再执行 `python deploy.py --start --lang zh`。看到“模型可用”表示能读到指定模型，实际生成还需账号可用且有足够余额。不要自动替用户充值。
+5. 执行 `python deploy.py --doctor --lang zh` 检查格式，再执行 `python deploy.py --start --lang zh`。看到“模型可用”表示能读到指定模型，实际生成还需账号有余额。余额用完时，`--status` 会写明，群主也会收到私信。不要自动替用户充值。
 
 ## Private terminal or secret manager · 终端和无界面服务器
 

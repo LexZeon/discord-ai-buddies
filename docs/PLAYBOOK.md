@@ -87,6 +87,8 @@ If it prints `Startup failed`, run `python deploy.py --serve --no-input` in the 
 | `reconnecting` | A temporary drop. It retries by itself, waiting up to about a minute | Wait two minutes and check again. Do not restart in a loop. |
 | `check roles channel and permissions` | Koko can’t prepare the badges or the visibility roles | See [Server setup](SERVER.md), then `Koko setup roles` by DM |
 | `DeepSeek check failed` | Key, network or model name | See the error table in [Operations](OPERATIONS.md) |
+| `out of credit` | The DeepSeek account is empty. The accounts stay online but nobody gets an answer | The operator tops up. Never do it for them. No restart needed. |
+| `rejects the API key` | The key was deleted or replaced | Operator pastes a working key in `--configure` after a stop |
 | `No recent heartbeat` | Still starting, or the process hangs | Wait 20 seconds. Never delete `runtime.lock`. |
 
 Changing the configuration needs a stop. Run `--stop`, `--configure`, then `--start`. Tell the operator before a stop, because every character goes offline.

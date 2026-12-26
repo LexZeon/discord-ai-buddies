@@ -24,6 +24,7 @@ import name_call
 import profiles
 import nearby
 import news
+import outage
 import settings
 import short_chat
 import welcome
@@ -161,6 +162,8 @@ class Squad:
         self._bursts = {}  # Private messages that wait for the reply before them.
         self._busy_until = 0
         self._channels = quiet_channels.Channels()
+        self._outage = outage.Notes()
+        self.model_state = lambda word: None  # The host may keep whether DeepSeek accepts requests.
 
     async def run(self, values):
         if not settings.GUILD_ID:
@@ -176,6 +179,7 @@ class Squad:
             self._voices = [brain.Conversation(self._model.complete, voice=i, tool_calls=True)
                             for i in range(len(cast.NAMES))]
             purge = asyncio.create_task(self._purge_idle())
+            watch = asyncio.create_task(self._watch_forever())
             seen = set()
             try:
                 for i, value in enumerate(tokens[:len(self._voices)]):
@@ -190,7 +194,8 @@ class Squad:
                 await asyncio.gather(*self._jobs, return_exceptions=True)
             finally:
                 purge.cancel()
-                await asyncio.gather(purge, return_exceptions=True)
+                watch.cancel()
+                await asyncio.gather(purge, watch, return_exceptions=True)
                 await self.stop()
                 self._jobs.clear()
                 self._dedicated.clear()
@@ -215,6 +220,50 @@ class Squad:
             self._forget_after = {k:v for k,v in self._forget_after.items() if v[1]>time.monotonic()}
             for voice in self._voices:
                 voice.purge()
+
+    @property
+    def _refused(self):
+        """Why DeepSeek turns every request down right now, or an empty value."""
+        return getattr(self._model, "refused", None)
+
+    async def _watch_forever(self):
+        minute = 0
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await self._watch_model(minute)
+            except Exception:
+                self.notify(0, "没能查看 DeepSeek 的状态")  # Never the end of the watch.
+            minute += 1
+
+    async def _watch_model(self, minute):
+        """Notice an empty account before a member does, and tell the owner once."""
+        if not self._has_key or not self._model:
+            return
+        if minute % outage.CHECK == 0:
+            await self._model.credit()
+        reason = self._refused
+        if reason is None:
+            return
+        self.model_state(outage.WORDS[reason])
+        if not reason:
+            self._outage.works()
+        elif self._outage.due(reason) and await self._tell_owner(outage.OWNER[reason]):
+            self._outage.told(reason)
+
+    async def _tell_owner(self, text):
+        for i in sorted(self._listeners):
+            client = self._listeners[i]
+            guild = client.get_guild(settings.GUILD_ID) if client.is_ready() else None
+            if not guild:
+                continue
+            try:
+                owner = client.get_user(guild.owner_id) or await client.fetch_user(guild.owner_id)
+                await owner.send(text, allowed_mentions=discord.AllowedMentions.none(), suppress_embeds=True)
+                return True
+            except (discord.DiscordException, aiohttp.ClientError, OSError, asyncio.TimeoutError):
+                continue
+        return False
 
     async def stop(self):
         self._closing = True
@@ -755,6 +804,9 @@ class Squad:
         selected, excerpts = await asyncio.shield(turn.task)
         if turn.claimed or not self._name_valid(message,turn):
             return None
+        if selected is None and self._refused:
+            # Nobody could decide. Let the named buddy try, so that the member hears why there is no answer.
+            selected = cast.hailed(message.content)
         if selected is None:
             turn.claimed,turn.task = True,None
             return None
@@ -952,6 +1004,8 @@ class Squad:
                 try:
                     proceed = reaction is not None or bool(identity.intent(text)) or await followup.should_reply(
                         self._model.complete, turns, text)
+                    if not proceed and self._refused and unanswered.eligible_text(text):
+                        proceed = True  # The chat stopped working halfway. The buddy says so below.
                 finally:
                     self._checking.discard(pending)
                 if (self.follow.active(cid,user,i)!=previous or
@@ -1077,8 +1131,11 @@ class Squad:
                                                 direct_reply=reply_voice is not None)
             except Exception as exc:
                 no_chat=True
-                answer = brain.chat_error(exc)
+                answer = brain.chat_error(exc, question)
                 self.notify(i, answer)
+                if (getattr(exc, "code", "") == "refused" and not dm and reply_voice is None
+                        and bot_id not in mentions and not self._outage.member(cid, user)):
+                    return
         if reset():
             return  # The member cleared the chat meanwhile. That command has its own answer.
         is_brief = command in ("brief", "早报") and digest.has_sources(answer)
@@ -1263,7 +1320,7 @@ class Squad:
                                        allow_zako=self._yuki.allowed(user),card=card)
             except (brain.ServiceError,asyncio.TimeoutError,OSError) as exc:
                 # No retry of a send: a failed transport might already have posted.
-                reply=brain.chat_error(exc)
+                reply=brain.chat_error(exc,question)
                 self.notify(peer,reply)
             generated=voice.history.get(key)
             if not current() or not card.current():

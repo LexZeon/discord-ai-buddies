@@ -7,7 +7,7 @@
 | Location | Contents |
 | --- | --- |
 | Public Git repository | Source, documentation, dependency hashes, fictional tests and six licensed avatars. The images retain their generation provenance. |
-| Operator’s private data directory | Protected credentials, profile records and local settings. Operational files can include numeric IDs, role mappings, channel choices, nickname opt-outs, the IDs of members already asked about visibility and of recent visible posts, an invitation URL, digest scheduling and process status. |
+| Operator’s private data directory | Protected credentials, profile records and local settings. Operational files can include numeric IDs, role mappings, channel choices, nickname opt-outs, the IDs of members already asked about visibility and of recent visible posts, an invitation URL, digest scheduling, when the owner was last told about a DeepSeek outage and process status. |
 | Process memory | Recent conversation history, routing state, temporary API credentials and caches. Idle conversation history expires after 30 minutes. The automatic follow-up window is three minutes. |
 | Discord | Server messages, DMs, membership checks, role changes and bot account operations. |
 | DeepSeek | Triggering messages, model routing checks, recent turns, public context and the triggering member’s enabled profile. News summaries can include public feed excerpts. |

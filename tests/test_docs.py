@@ -53,6 +53,8 @@ class Manuals(unittest.TestCase):
         for model in ("ready", "failed"):
             for state in states:
                 shown.append(runtime.describe({"model": model, "bots": {cast.EN[0]: state}}, Language("en")))
+        for chat in runtime.REFUSED:
+            shown.append(runtime.describe({"model": "ready", "chat": chat, "bots": {}}, Language("en")))
         shown = "\n".join(shown)
         guide = (ROOT / "docs" / "PLAYBOOK.md").read_text(encoding="utf-8")
         table = guide.split("| Line contains |")[1].split("\n\n")[0]

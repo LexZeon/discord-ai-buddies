@@ -160,6 +160,7 @@ async def serve(data, health, t, *, foreground):
                 print(url, flush=True)
 
     squad = Squad(notify)
+    squad.model_state = health.model_state
     job = asyncio.create_task(squad.run(values))
     try:
         while not job.done():

@@ -13,6 +13,7 @@ import aiohttp
 import acting
 import buddies
 import chat_tools
+import outage
 import profiles
 import short_chat
 import yuki
@@ -43,8 +44,10 @@ CHAT_ERRORS = {
 }
 
 
-def chat_error(exc):
+def chat_error(exc, question=""):
     if isinstance(exc, ServiceError):
+        if exc.code == "refused":
+            return outage.line(question)
         return CHAT_ERRORS.get(exc.code, CHAT_ERRORS["service"])
     if isinstance(exc, asyncio.TimeoutError):
         return CHAT_ERRORS["timeout"]
@@ -77,6 +80,7 @@ class DeepSeek:
     def __init__(self, session, key):
         self.session = session
         self._key = key.strip()
+        self.refused = None  # "" works, "credit" or "key" when DeepSeek turns every request down, None unknown.
 
     async def request(self, path, payload=None):
         if not self._key or not self._key.isascii() or any(c.isspace() for c in self._key):
@@ -88,13 +92,17 @@ class DeepSeek:
                 json=payload, allow_redirects=False,
                 timeout=aiohttp.ClientTimeout(total=44, connect=9)
             ) as r:
+                if r.status in (401, 402):
+                    self.refused = "credit" if r.status == 402 else "key"
+                elif r.status == 200 and payload is not None:
+                    self.refused = ""
                 if r.status != 200:
                     raise ServiceError({
                         401:"DeepSeek 拒绝了密钥，请核对 API Key。",
                         402:"DeepSeek 账户余额不足。",
                         429:"DeepSeek 请求较多，请稍后重试。"
                     }.get(r.status, f"DeepSeek 暂时不可用 (HTTP {r.status})。"),
-                    {401:"setup",402:"setup",403:"setup",429:"busy"}.get(r.status,"service"))
+                    {401:"refused",402:"refused",403:"setup",429:"busy"}.get(r.status,"service"))
                 return await r.json(content_type=None)
         except asyncio.TimeoutError:
             raise ServiceError("DeepSeek 请求超时。", "timeout") from None
@@ -102,6 +110,15 @@ class DeepSeek:
             raise ServiceError("DeepSeek 返回格式异常。", "invalid") from None
         except (aiohttp.ClientError, OSError):
             raise ServiceError("DeepSeek 连接异常，请检查网络和服务状态。", "network") from None
+
+    async def credit(self):
+        """Look at the balance. It costs nothing, and /models still answers when the account is empty."""
+        try:
+            data = await self.request("/user/balance")
+        except ServiceError:
+            return  # A refusal is already noted. Anything else says nothing about the account.
+        if isinstance(data, dict) and isinstance(data.get("is_available"), bool):
+            self.refused = "" if data["is_available"] else "credit"
 
     async def check(self):
         data = await self.request("/models")

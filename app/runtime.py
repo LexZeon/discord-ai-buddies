@@ -15,6 +15,7 @@ import settings
 PULSE = 2
 STALE = 15
 FINAL = {"online", "limited", "invite", "failed"}
+REFUSED = ("no credit", "key refused")
 FAILURES = {
     "重复的机器人令牌，已跳过", "登录失败，请核对机器人令牌", "Discord 拒绝连接，请检查机器人权限",
     "Discord 拒绝连接，请检查账号和权限", "连接验证失败，请检查网络设置", "连接失败，请检查网络和 Discord 服务",
@@ -101,12 +102,19 @@ class Runtime:
         self.mode = mode
         self.bots = {}
         self.model = "unchecked"
+        self.chat = ""  # A word from outage.WORDS. The model list still answers when the account is empty.
         self.next_write = 0
         self.reset(enabled)
 
     def reset(self, enabled=()):
         self.bots = {cast.EN[i]: {"state": "starting"} for i in enabled}
+        self.chat = ""
         self.next_write = 0
+
+    def model_state(self, word):
+        if word != self.chat:
+            self.chat = word
+            self.next_write = 0
 
     def notify(self, i, text, url=""):
         name = cast.EN[i]
@@ -140,7 +148,7 @@ class Runtime:
             return False
         self.next_write = now + PULSE
         report = {"session": self.session, "updated": time.time(), "mode": self.mode,
-                  "model": self.model, "bots": self.bots, "stopped": stopped}
+                  "model": self.model, "chat": self.chat, "bots": self.bots, "stopped": stopped}
         settings.atomic_write(self.base / "status.json", json.dumps(report).encode())
         try:
             request = self.base / "stop.request"
@@ -154,7 +162,7 @@ class Runtime:
 
 def ready(report):
     return bool(report.get("bots") and not report.get("stopped")
-                and report.get("model") == "ready"
+                and report.get("model") == "ready" and report.get("chat") not in REFUSED
                 and all(bot.get("state") in ("online", "limited") for bot in report["bots"].values()))
 
 
@@ -170,6 +178,12 @@ def describe(report, t):
     if report.get("model") == "failed":
         result.append(t("DeepSeek check failed. Verify the API key, network and model name.",
                         "DeepSeek 检查失败，请核对 API 密钥、网络和模型名称。"))
+    elif report.get("chat") == "no credit":
+        result.append(t("DeepSeek is out of credit. Nobody can chat until you top up. No restart needed.",
+                        "DeepSeek 余额不足，充值前伙伴们都没法聊天。充值后不用重启。"))
+    elif report.get("chat") == "key refused":
+        result.append(t("DeepSeek rejects the API key. Nobody can chat until you save a working one.",
+                        "DeepSeek 拒绝了 API 密钥，换成能用的之前伙伴们都没法聊天。"))
     elif report.get("model") == "ready":
         result.append(t("DeepSeek model available.", "DeepSeek 模型可用。"))
     elif report.get("mode") == "desktop":

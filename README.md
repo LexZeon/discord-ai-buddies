@@ -113,7 +113,7 @@ Small things count, including a new snack, a game or a first attempt at pottery.
 
 Windows protects saved tokens and profile contents with DPAPI. On macOS and Linux the local encryption key lives beside the data in an owner-only directory. Protect that directory and its backups. It also contains IDs, role mappings, nickname opt-outs, channel choices, status and, with a welcome or roles channel, the times members joined and left. The server owner can DM Koko `member log` to see the last ten. Conversation history is in process memory. Discord and DeepSeek have their own data policies.
 
-Routing, replies and follow-ups can each use API calls. Built-in cooldowns and per-process limits do not impose a spending cap. Restrict bot visibility to intended channels, start small and monitor [DeepSeek usage and pricing](https://api-docs.deepseek.com/quick_start/pricing/).
+Routing, replies and follow-ups can each use API calls. Built-in cooldowns and per-process limits do not impose a spending cap. Restrict bot visibility to intended channels, start small and monitor [DeepSeek usage and pricing](https://api-docs.deepseek.com/quick_start/pricing/). If the account runs out of credit, the server owner gets one DM and `--status` says so.
 
 ## License
 

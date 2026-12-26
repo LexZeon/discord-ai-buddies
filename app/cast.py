@@ -196,6 +196,18 @@ def called(content):
         return None
     return _ALIASES[tail["name"].casefold()], stem
 
+
+def hailed(content):
+    """Who is being talked to, judged without DeepSeek. A closing name counts unless the sentence is about them."""
+    if hit := called(content):
+        return hit[0]
+    if not content or opinion_target(content) is not None:
+        return None
+    tail = _TAIL.search(content)
+    if not tail or not content[:tail.start()].strip() or _INDIRECT.search(content[:tail.start()].strip()):
+        return None
+    return _ALIASES[tail["name"].casefold()]
+
 def addressed(content, bot_id, mentioned, own_index, dedicated, names_enabled=True):
     """Explicit @ wins. Route a name to its own bot, or the primary if absent."""
     if not content or content.lstrip().startswith((">","'","“","「",chr(96))):

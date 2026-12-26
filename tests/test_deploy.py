@@ -185,6 +185,16 @@ class Health(PrivateSetup, unittest.TestCase):
         self.assertTrue(runtime.ready(report))
         self.assertIn("Message Content", runtime.describe(report, Language("en")))
         self.assertIn("仅支持", runtime.describe(report, Language("zh")))
+        health.model_state("no credit")  # The accounts stay online, but nobody gets an answer.
+        health.tick()
+        report = runtime.snapshot(self.base)
+        self.assertFalse(runtime.ready(report))
+        self.assertEqual(report["model"], "ready")  # A server update looks here. No credit must not undo it.
+        self.assertIn("out of credit", runtime.describe(report, Language("en")))
+        self.assertIn("余额不足", runtime.describe(report, Language("zh")))
+        health.model_state("ready")
+        health.tick()
+        self.assertTrue(runtime.ready(runtime.snapshot(self.base)))
         health.notify(0, "extra context should not be stored")
         health.notify(4, "正在重新连接…")
         health.tick()
